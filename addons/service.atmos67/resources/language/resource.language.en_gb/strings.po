@@ -26,6 +26,14 @@ msgctxt "#32011"
 msgid "Speaker layout of the room. Positions and distances are left to the measured correction."
 msgstr ""
 
+msgctxt "#32012"
+msgid "Stereo upmix"
+msgstr ""
+
+msgctxt "#32013"
+msgid "Spreads the stereo Kodi plays itself (music, stereo video) over every speaker: sound in the middle also comes from the centre, ambience from the surrounds. Formats passed through are not changed."
+msgstr ""
+
 
 
 msgctxt "#32020"

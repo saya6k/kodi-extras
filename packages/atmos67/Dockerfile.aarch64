@@ -20,8 +20,8 @@ RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz | tar
     && ./configure --prefix=/opt/ffmpeg-musl --cc=musl-gcc --extra-cflags=-mno-outline-atomics \
         --enable-static --disable-shared --enable-pic \
         --disable-everything --disable-programs --disable-doc --disable-network \
-        --disable-avdevice --disable-avfilter --disable-swscale \
-        --enable-decoder=ac3,eac3,dca \
+        --disable-avdevice --disable-swscale \
+        --enable-decoder=ac3,eac3,dca --enable-filter=abuffer,abuffersink,surround \
     && make -j"$(nproc)" install \
     && rm -rf /tmp/ffmpeg-${FFMPEG_VERSION}
 

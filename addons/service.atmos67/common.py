@@ -17,6 +17,10 @@ MUTED_DB = -120.0
 # What the sender cannot see: the loopback capture (10 ms periods) and the
 # decoder's access units (up to 32 ms for Dolby Digital). An estimate.
 DECODE_ALLOWANCE_MS = 40.0
+# How late the stereo upmix plays: 1024 frames at 48 kHz.
+UPMIX_MS = 21.3
+# Kodi's names for the formats it passes through; it plays the rest as PCM.
+PASSTHROUGH_CODECS = {"ac3", "eac3", "truehd", "dca", "dts", "dtshd_ma", "dtshd_hra"}
 
 
 def quote(value):
@@ -59,6 +63,11 @@ def av_offset(sender_ms, receiver_ms, trim_ms):
 
     Negative: Kodi holds the picture back until the sound catches up."""
     return -round((sender_ms + DECODE_ALLOWANCE_MS + receiver_ms + trim_ms) / 1000.0, 3)
+
+
+def upmix_ms(upmix, codec, channels):
+    """The upmix's delay for this audio stream: only stereo Kodi plays as PCM is upmixed."""
+    return UPMIX_MS if upmix and channels <= 2 and codec not in PASSTHROUGH_CODECS else 0.0
 
 
 def pairs(values):
@@ -156,6 +165,7 @@ def values(settings, levels, profile, volume, mode=None):
     crossover = {group: int(settings[f"xo_{group}"]) for group in GROUPS if int(settings[f"xo_{group}"] or 0) > 0}
     return {
         "LAYOUT": settings["layout"],
+        "UPMIX": "1" if settings["upmix"] == "true" else "0",
         "INTERFACE": settings["interface"],
         "ADDRESS": settings["address"],
         "PTP_DOMAIN": settings["ptp_domain"],

@@ -26,6 +26,14 @@ msgctxt "#32011"
 msgid "Speaker layout of the room. Positions and distances are left to the measured correction."
 msgstr "방의 스피커 배치입니다. 실제 위치와 거리는 측정 보정이 맞춥니다."
 
+msgctxt "#32012"
+msgid "Stereo upmix"
+msgstr "스테레오 업믹스"
+
+msgctxt "#32013"
+msgid "Spreads the stereo Kodi plays itself (music, stereo video) over every speaker: sound in the middle also comes from the centre, ambience from the surrounds. Formats passed through are not changed."
+msgstr "Kodi가 직접 재생하는 스테레오(음악, 스테레오 영상)를 모든 스피커로 펼칩니다. 가운데 소리는 센터에서도, 앰비언스는 서라운드에서 나옵니다. 패스스루하는 포맷은 바뀌지 않습니다."
+
 
 
 msgctxt "#32020"

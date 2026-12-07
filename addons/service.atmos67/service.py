@@ -20,7 +20,7 @@ import common
 
 ADDON_ID = "service.atmos67"
 UNITS = ["atmos67-ptp4l.service", "atmos67-phc2sys.service", "atmos67.service"]
-SETTINGS = ["layout", "interface", "address", "ptp_domain", "buffer_ms", "mode", "subs", "slope",
+SETTINGS = ["layout", "upmix", "interface", "address", "ptp_domain", "buffer_ms", "mode", "subs", "slope",
             "max_volume_db"] + [f"xo_{group}" for group in common.GROUPS]
 
 
@@ -132,11 +132,15 @@ def sync_picture():
     except (OSError, ValueError) as error:
         xbmc.log(f"{ADDON_ID}: no latency from the sender: {error}", xbmc.LOGWARNING)
         return
-    offset = common.av_offset(sender_ms, float(current.getSetting("receiver_latency_ms") or 0),
-                              float(current.getSetting("av_trim_ms") or 0))
     players = kodi_rpc("Player.GetActivePlayers", {}).get("result", [])
     video = [p["playerid"] for p in players if p.get("type") == "video"]
     if video:
+        properties = kodi_rpc("Player.GetProperties", {"playerid": video[0], "properties": ["currentaudiostream"]})
+        stream = properties.get("result", {}).get("currentaudiostream") or {}
+        upmix_ms = common.upmix_ms(current.getSetting("upmix") == "true", stream.get("codec", ""),
+                                   stream.get("channels", 0))
+        offset = common.av_offset(sender_ms + upmix_ms, float(current.getSetting("receiver_latency_ms") or 0),
+                                  float(current.getSetting("av_trim_ms") or 0))
         result = kodi_rpc("Player.SetAudioDelay", {"playerid": video[0], "offset": offset})
         xbmc.log(f"{ADDON_ID}: audio offset {offset} s: {result}", xbmc.LOGINFO)
 

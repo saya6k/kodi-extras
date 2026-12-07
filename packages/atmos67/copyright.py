@@ -113,7 +113,7 @@ def main(src, target, output):
         "any later version. It is distributed WITHOUT ANY WARRANTY.\n",
         section("GNU General Public License version 3"),
         gpl,
-        section(f"FFmpeg {ffmpeg_version} (libavcodec, libavutil, libswresample, libavformat): LGPL-2.1-or-later"),
+        section(f"FFmpeg {ffmpeg_version} (libavcodec, libavutil, libswresample, libavformat, libavfilter): LGPL-2.1-or-later"),
         open(os.path.join(FFMPEG_DOC, "COPYING.LGPLv2.1")).read(),
         section("Rust crates"),
     ]

@@ -14,7 +14,7 @@ common = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(common)
 
 SETTINGS = {
-    "layout": "7.1.4", "interface": "eth0", "address": "239.69.67.1",
+    "layout": "7.1.4", "upmix": "false", "interface": "eth0", "address": "239.69.67.1",
     "ptp_domain": "0", "buffer_ms": "100", "mode": "1", "subs": "2", "slope": "24",
     "xo_front": "80", "xo_center": "90", "xo_surround": "0", "xo_back": "80", "xo_top": "100",
 }
@@ -48,6 +48,10 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((values["CROSSOVER"], values["TRIMS"], values["DELAYS"]), ("", "", ""))
         self.assertEqual(values["SUBS"], "2")
 
+    def test_upmix_setting_reaches_the_service(self):
+        self.assertEqual(common.values(SETTINGS, {}, "/p", 0)["UPMIX"], "0")
+        self.assertEqual(common.values(dict(SETTINGS, upmix="true"), {}, "/p", 0)["UPMIX"], "1")
+
     def test_quotes_survive_the_environment_file(self):
         self.assertEqual(common.quote('a "b" \\c'), '"a \\"b\\" \\\\c"')
 
@@ -64,6 +68,16 @@ class SyncTest(unittest.TestCase):
     def test_holds_the_picture_back_by_the_whole_audio_path(self):
         # Sender 71.3 ms, decoder allowance 40 ms, receiver 5 ms, trim -6.3 ms.
         self.assertEqual(common.av_offset(71.3, 5.0, -6.3), -0.11)
+
+    def test_adds_the_upmix_delay_to_stereo_kodi_plays_itself(self):
+        self.assertEqual(common.upmix_ms(True, "aac", 2), common.UPMIX_MS)
+        self.assertEqual(common.upmix_ms(True, "flac", 1), common.UPMIX_MS)
+        # Passed through, or upmix off: nothing upmixes it.
+        self.assertEqual(common.upmix_ms(True, "ac3", 2), 0.0)
+        self.assertEqual(common.upmix_ms(True, "dtshd_ma", 2), 0.0)
+        self.assertEqual(common.upmix_ms(False, "aac", 2), 0.0)
+        # Multichannel is transcoded to Dolby Digital.
+        self.assertEqual(common.upmix_ms(True, "aac", 6), 0.0)
 
     def test_reads_the_status_answer(self):
         status = common.answer_json('ok {"grandmaster": "00-11", "streams": [], "playing": true}')

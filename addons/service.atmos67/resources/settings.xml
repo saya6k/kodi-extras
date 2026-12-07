@@ -26,6 +26,11 @@
             <heading>32010</heading>
           </control>
         </setting>
+        <setting id="upmix" type="boolean" label="32012" help="32013">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
       </group>
     </category>
     <category id="network" label="32002">
