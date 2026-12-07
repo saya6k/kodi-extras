@@ -116,8 +116,12 @@ def main(src, target, output):
         gpl,
         section(f"FFmpeg {ffmpeg_version} (libavcodec, libavutil, libswresample, libavformat, libavfilter): LGPL-2.1-or-later"),
         open(os.path.join(FFMPEG_DOC, "COPYING.LGPLv2.1")).read(),
-        section("Rust crates"),
     ]
+    # Code atmos67 took from other projects, with each one's license text.
+    licenses = os.path.join(src, "LICENSES")
+    for name in sorted(os.listdir(licenses)) if os.path.isdir(licenses) else []:
+        out += [section(f"atmos67 includes code from {name[:-4]}"), open(os.path.join(licenses, name)).read()]
+    out.append(section("Rust crates"))
     texts = {}
     for package in linked_packages(src, target):
         source = package["source"] or "local"
