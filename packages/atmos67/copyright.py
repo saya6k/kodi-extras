@@ -96,7 +96,8 @@ def main(src, target, output):
         f"atmos67:   {url}/tree/{rev}\n",
         "packaging: https://github.com/saya6k/kodi-extras (packages/atmos67)\n",
         f"FFmpeg:    https://ffmpeg.org/releases/ffmpeg-{ffmpeg_version}.tar.xz, configured as in\n",
-        "           packages/atmos67/Dockerfile\n",
+        "           packages/atmos67/Dockerfile, with packages/atmos67/dtsx-heights.patch\n",
+        "           applied (also in /usr/share/doc/atmos67)\n",
         "Rust crates: the versions below, from crates.io or the git sources named,\n",
         "           as pinned by atmos67's Cargo.lock.\n",
         section("atmos67: GPL-3.0-only"),
@@ -115,8 +116,12 @@ def main(src, target, output):
         gpl,
         section(f"FFmpeg {ffmpeg_version} (libavcodec, libavutil, libswresample, libavformat, libavfilter): LGPL-2.1-or-later"),
         open(os.path.join(FFMPEG_DOC, "COPYING.LGPLv2.1")).read(),
-        section("Rust crates"),
     ]
+    # Code atmos67 took from other projects, with each one's license text.
+    licenses = os.path.join(src, "LICENSES")
+    for name in sorted(os.listdir(licenses)) if os.path.isdir(licenses) else []:
+        out += [section(f"atmos67 includes code from {name[:-4]}"), open(os.path.join(licenses, name)).read()]
+    out.append(section("Rust crates"))
     texts = {}
     for package in linked_packages(src, target):
         source = package["source"] or "local"

@@ -5,7 +5,7 @@
 # libclang.
 FROM rust:1.95-bookworm
 
-RUN apt-get update && apt-get install -y --no-install-recommends musl-tools clang libclang-dev pkg-config file xz-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends musl-tools patch clang libclang-dev pkg-config file xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # The toolchain atmos67's rust-toolchain.toml pins (keep the two equal).
@@ -14,9 +14,13 @@ RUN rustup toolchain install ${RUST_TOOLCHAIN} --profile minimal -t aarch64-unkn
 
 # The same FFmpeg as the armhf package. Debian's libgcc implements outline
 # atomics with glibc's __getauxval, which musl lacks, so they are inlined.
+# FFmpeg master's DTS:X height decoder (1191609d38), libavcodec part only:
+# the standard presentation comes out as 7.1.4 instead of the 7.1 bed.
+COPY dtsx-heights.patch /tmp/
 ARG FFMPEG_VERSION=8.0
 RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz | tar xJ -C /tmp \
     && cd /tmp/ffmpeg-${FFMPEG_VERSION} \
+    && patch -p1 < /tmp/dtsx-heights.patch \
     && ./configure --prefix=/opt/ffmpeg-musl --cc=musl-gcc --extra-cflags=-mno-outline-atomics \
         --enable-static --disable-shared --enable-pic \
         --disable-everything --disable-programs --disable-doc --disable-network \
