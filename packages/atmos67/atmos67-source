@@ -2,7 +2,7 @@
 # build-aarch64.sh: a commit of the atmos67 repository, fetched from GitHub.
 # To build a commit not pushed yet, point ATMOS67_REPO at a local clone (for
 # example mounted at /atmos67); only committed changes reach the package.
-ATMOS67_REV=4f0e6ac137b3d057a03ba42b4d7305913f669278
+ATMOS67_REV=a5f7de91833abc7b2080354da41d7e89cd671648
 ATMOS67_URL=https://github.com/saya6k/atmos67
 ATMOS67_REPO=${ATMOS67_REPO:-$ATMOS67_URL.git}
 ATMOS67_SRC=build/atmos67
