@@ -33,6 +33,7 @@ install -D -m 755 "$CARGO_TARGET_DIR/$target/release/atmos67" "$stage/deb/usr/bi
 arm-linux-gnueabihf-strip "$stage/deb/usr/bin/atmos67"
 mkdir -p "$stage/deb/usr/share/doc/atmos67"
 (cd "$ATMOS67_SRC" && python3 ../../copyright.py . "$target" "$stage/deb/usr/share/doc/atmos67/copyright")
+install -m 644 /opt/ffmpeg-armhf/share/doc/ffmpeg/dtsx-heights.patch "$stage/deb/usr/share/doc/atmos67/"
 mkdir -p "$out"
 rm -f "$out"/atmos67_*_armhf.deb "$out"/service.atmos67-*.zip
 dpkg-deb --root-owner-group --build "$stage/deb" "$out/atmos67_${version}_armhf.deb"

@@ -6,7 +6,7 @@ FROM rust:1.95-bullseye
 # bullseye-security has left the mirrors; the release archive is enough to build.
 RUN sed -i '/security/d' /etc/apt/sources.list \
     && dpkg --add-architecture armhf && apt-get update && apt-get install -y --no-install-recommends \
-        crossbuild-essential-armhf clang libclang-dev pkg-config qemu-user-static zip python3 \
+        crossbuild-essential-armhf patch clang libclang-dev pkg-config qemu-user-static zip python3 \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add armv7-unknown-linux-gnueabihf
 
@@ -19,9 +19,13 @@ RUN rustup toolchain install ${RUST_TOOLCHAIN} --profile minimal -c clippy -t ar
 # PCM that is not at 48 kHz, and libavfilter with only the surround filter
 # (and its source and sink) for the stereo upmix, so the package does not depend on the
 # FFmpeg version of the installed system.
+# FFmpeg master's DTS:X height decoder (1191609d38), libavcodec part only:
+# the standard presentation comes out as 7.1.4 instead of the 7.1 bed.
+COPY dtsx-heights.patch /tmp/
 ARG FFMPEG_VERSION=8.0
 RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz | tar xJ -C /tmp \
     && cd /tmp/ffmpeg-${FFMPEG_VERSION} \
+    && patch -p1 < /tmp/dtsx-heights.patch \
     && ./configure --prefix=/opt/ffmpeg-armhf \
         --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=armv7-a --target-os=linux \
         --enable-static --disable-shared --enable-pic \
@@ -29,7 +33,7 @@ RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz | tar
         --disable-avdevice --disable-swscale \
         --enable-decoder=ac3,eac3,dca --enable-filter=abuffer,abuffersink,surround \
     && make -j"$(nproc)" install \
-    && install -D -m 644 -t /opt/ffmpeg-armhf/share/doc/ffmpeg COPYING.LGPLv2.1 LICENSE.md VERSION \
+    && install -D -m 644 -t /opt/ffmpeg-armhf/share/doc/ffmpeg COPYING.LGPLv2.1 LICENSE.md VERSION /tmp/dtsx-heights.patch \
     && rm -rf /tmp/ffmpeg-${FFMPEG_VERSION} \
     # ffmpeg-sys-next's Vulkan binding stub only compiles for 64-bit targets;
     # without this header it leaves the unused Vulkan bindings out.
