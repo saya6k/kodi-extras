@@ -83,6 +83,34 @@ msgctxt "#32054"
 msgid "Removed from Live TV"
 msgstr "실시간 TV에서 뺐습니다"
 
+msgctxt "#32060"
+msgid "Chat"
+msgstr "채팅"
+
+msgctxt "#32061"
+msgid "Show the live chat"
+msgstr "라이브 채팅 보기"
+
+msgctxt "#32062"
+msgid "While a live plays, its chat shows over the video in bubbles. The chat is only read: writing to it is not possible."
+msgstr "라이브를 재생하는 동안 영상 위에 그 방송의 채팅을 말풍선으로 띄웁니다. 채팅은 읽기만 하고, 쓸 수는 없습니다."
+
+msgctxt "#32063"
+msgid "Side"
+msgstr "위치"
+
+msgctxt "#32064"
+msgid "Right"
+msgstr "오른쪽"
+
+msgctxt "#32065"
+msgid "Left"
+msgstr "왼쪽"
+
+msgctxt "#32066"
+msgid "Show who wrote each"
+msgstr "닉네임 보기"
+
 msgctxt "#32040"
 msgid "The channel is not live"
 msgstr "방송 중이 아닙니다"

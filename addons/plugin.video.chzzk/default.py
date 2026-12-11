@@ -18,6 +18,7 @@ ADDON = xbmcaddon.Addon()
 ROOT = f"plugin://{ADDON.getAddonInfo('id')}/"
 HANDLE = int(sys.argv[1])
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
+CHAT_PROPERTY = "plugin.video.chzzk.chat"
 
 
 def text(string_id):
@@ -185,7 +186,19 @@ def channel(query):
 
 
 def play(stream, live=False):
-    item = xbmcgui.ListItem(path=stream.kodi_path())
+    info = stream.info
+    # Remotes such as Home Assistant see only the label and the thumbnail
+    # (Player.GetItem leaves out the info tag of a plugin's item): the label
+    # names the streamer too, as the lists do. Without it they show "play_live".
+    label = f"{info['channel_name']} - {info['title']}" if info["channel_name"] else info["title"]
+    item = xbmcgui.ListItem(label, path=stream.kodi_path())
+    item.setArt({"thumb": info["thumbnail"] or info["channel_image"], "icon": info["channel_image"],
+                 "fanart": info["thumbnail"]})
+    tag = item.getVideoInfoTag()
+    tag.setTitle(info["title"])
+    tag.setArtists([info["channel_name"]])
+    tag.setGenres([info["category"]] if info["category"] else [])
+    tag.setPlot(info["channel_name"])
     item.setMimeType(stream.mime)
     item.setContentLookup(False)
     if stream.mime == chzzk.HLS:
@@ -205,7 +218,10 @@ def play(stream, live=False):
 
 
 def play_live(query):
-    play(client().live_stream(query["id"]), live=True)
+    stream = client().live_stream(query["id"])
+    # The service shows this channel's chat once the live starts playing.
+    xbmcgui.Window(10000).setProperty(CHAT_PROPERTY, query["id"])
+    play(stream, live=True)
 
 
 def play_video(query):

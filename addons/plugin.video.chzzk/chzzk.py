@@ -14,6 +14,7 @@ import urllib.request
 
 API = "https://api.chzzk.naver.com/service"
 POLLING = "https://api.chzzk.naver.com/polling"
+CHAT_API = "https://comm-api.game.naver.com/nng_main"
 VOD_PLAYBACK = "https://apis.naver.com/neonplayer/vodplay/v2/playback"
 USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/130.0 Safari/537.36")
@@ -45,11 +46,14 @@ class AdultOnly(ChzzkError):
 
 
 class Stream:
-    def __init__(self, url, mime, headers=None):
+    def __init__(self, url, mime, headers=None, info=None):
         self.url = url
         self.mime = mime
         # Headers the manifest request needs (Kodi's `url|Header=value`).
         self.headers = headers or {}
+        # What plays, for Kodi to show (and tell remotes such as Home Assistant):
+        # {title, channel_name, channel_image, thumbnail, category}.
+        self.info = info or {}
 
     def kodi_path(self):
         """The URL with the headers in Kodi's `url|Name=value&...` form."""
@@ -61,7 +65,7 @@ class Stream:
         return vars(self) == vars(other)
 
     def __repr__(self):
-        return f"Stream({self.url!r}, {self.mime!r}, {self.headers!r})"
+        return f"Stream({self.url!r}, {self.mime!r}, {self.headers!r}, {self.info!r})"
 
 
 def thumbnail(url):
@@ -135,9 +139,11 @@ def following_item(entry):
 
 
 class Chzzk:
-    def __init__(self, nid_aut="", nid_ses="", api=API, vod_playback=VOD_PLAYBACK, polling=POLLING, timeout=15):
+    def __init__(self, nid_aut="", nid_ses="", api=API, vod_playback=VOD_PLAYBACK, polling=POLLING,
+                 chat_api=CHAT_API, timeout=15):
         self.api = api.rstrip("/")
         self.polling = polling.rstrip("/")
+        self.chat_api = chat_api.rstrip("/")
         self.vod_playback = vod_playback.rstrip("/")
         self.timeout = timeout
         self.cookie = f"NID_AUT={nid_aut.strip()}; NID_SES={nid_ses.strip()}" if nid_aut and nid_ses else None
@@ -146,12 +152,12 @@ class Chzzk:
     def logged_in(self):
         return self.cookie is not None
 
-    def get(self, path, api=None, **params):
+    def get(self, path, api=None, cookie=True, **params):
         """The `content` of an API answer."""
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         url = f"{api or self.api}{path}" + (f"?{query}" if query else "")
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-        if self.cookie:
+        if self.cookie and cookie:
             headers["Cookie"] = self.cookie
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=self.timeout) as response:
@@ -196,15 +202,24 @@ class Chzzk:
         return [following_item(entry) for entry in content.get("followingList") or []]
 
     def live_status(self, channel_id):
-        """Whether the channel is live, and its live's title, category and start
-        (KST, `YYYY-MM-DD HH:MM:SS`): lighter than live-detail, no stream."""
+        """Whether the channel is live, and its live's title, category, start
+        (KST, `YYYY-MM-DD HH:MM:SS`) and chat channel: lighter than live-detail,
+        no stream."""
         content = self.get(f"/v2/channels/{quote(channel_id)}/live-status", api=self.polling) or {}
         return {
             "live": content.get("status") == "OPEN",
             "title": content.get("liveTitle") or "",
             "category": content.get("liveCategoryValue") or "",
             "open_date": content.get("openDate") or "",
+            "chat_channel_id": content.get("chatChannelId") or "",
         }
+
+    def chat_token(self, chat_channel_id):
+        """The access token that joins the chat channel (chat.Chat) as a guest:
+        without the cookies, which would fail the chat once they expire."""
+        content = self.get("/v1/chats/access-token", api=self.chat_api, cookie=False, channelId=chat_channel_id,
+                           chatType="STREAMING") or {}
+        return content.get("accessToken") or ""
 
     def live_stream(self, channel_id):
         content = self.get(f"/v3/channels/{quote(channel_id)}/live-detail")
@@ -212,21 +227,24 @@ class Chzzk:
             raise NotLive()
         url = hls_from_playback_json(content.get("livePlaybackJson"))
         if url:
-            return Stream(url, HLS)
+            return Stream(url, HLS, info=live_item(content))
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")
 
     def video_stream(self, video_no):
         content = self.get(f"/v3/videos/{int(video_no)}") or {}
+        channel = content.get("channel") or {}
+        info = dict(video_item(content), channel_name=channel.get("channelName", ""),
+                    channel_image=channel.get("channelImageUrl") or "")
         # A recent broadcast's replay plays from the live recording.
         url = hls_from_playback_json(content.get("liveRewindPlaybackJson"))
         if url:
-            return Stream(url, HLS)
+            return Stream(url, HLS, info=info)
         if content.get("videoId") and content.get("inKey"):
             # The playback API answers JSON unless the manifest is asked for.
             url = f"{self.vod_playback}/{quote(content['videoId'])}?" + urllib.parse.urlencode({"key": content["inKey"]})
-            return Stream(url, DASH, {"Accept": DASH, "User-Agent": USER_AGENT})
+            return Stream(url, DASH, {"Accept": DASH, "User-Agent": USER_AGENT}, info)
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")

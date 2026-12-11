@@ -1,9 +1,13 @@
 """Tests of plugin.video.chzzk against a fake CHZZK API shaped like the real
 one (checked 2026-11-25). Run: python3 -m unittest discover -s tests"""
 
+import base64
+import hashlib
 import importlib.util
 import json
 import os
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -16,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PLUGIN = os.path.join(os.path.dirname(__file__), "..", "addons", "plugin.video.chzzk")
 sys.path.insert(0, PLUGIN)
 
+import bubbles  # noqa: E402
+import chat  # noqa: E402
 import chzzk  # noqa: E402
 import tv  # noqa: E402
 
@@ -50,13 +56,16 @@ ANSWERS = {
     "/service/v3/channels/adult/live-detail": lambda q: ok(dict(LIVE, status="OPEN", adult=True,
                                                                 livePlaybackJson=None)),
     "/service/v3/videos/99": lambda q: ok({"videoNo": 99, "videoId": "ABC", "inKey": "K/1", "vodStatus": "ABR_HLS",
-                                           "liveRewindPlaybackJson": None, "adult": False}),
+                                           "liveRewindPlaybackJson": None, "adult": False, "videoTitle": "Replay",
+                                           "thumbnailImageUrl": "https://img/v.jpg", "channel": CHANNEL}),
     "/service/v3/videos/100": lambda q: ok({"videoNo": 100, "videoId": "DEF", "inKey": "K2",
                                             "liveRewindPlaybackJson": PLAYBACK}),
     "/service/v3/videos/101": lambda q: ok({"videoNo": 101, "videoId": None, "inKey": None, "adult": True}),
     "/polling/v2/channels/c1/live-status": lambda q: ok({"status": "OPEN", "liveTitle": "Playing",
-                                                         "liveCategoryValue": "Game",
+                                                         "liveCategoryValue": "Game", "chatChannelId": "N1abcd",
                                                          "openDate": "2026-12-11 11:54:23"}),
+    "/nng_main/v1/chats/access-token": lambda q: ok({"accessToken": f"token-{q['channelId']}-{q['chatType']}",
+                                                     "extraToken": "x"}),
     "/polling/v2/channels/off/live-status": lambda q: ok({"status": "CLOSE", "liveTitle": "Earlier",
                                                           "openDate": "2026-12-10 20:00:00"}),
     "/service/v1/channels/followings": lambda q: (
@@ -97,6 +106,7 @@ class ApiCase(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.api_url = f"http://127.0.0.1:{self.server.server_address[1]}/service"
         self.polling_url = f"http://127.0.0.1:{self.server.server_address[1]}/polling"
+        self.chat_url = f"http://127.0.0.1:{self.server.server_address[1]}/nng_main"
 
     def tearDown(self):
         self.server.shutdown()
@@ -104,7 +114,7 @@ class ApiCase(unittest.TestCase):
 
     def client(self, nid_aut="", nid_ses=""):
         return chzzk.Chzzk(nid_aut, nid_ses, api=self.api_url, vod_playback="https://vod/playback",
-                           polling=self.polling_url, timeout=5)
+                           polling=self.polling_url, chat_api=self.chat_url, timeout=5)
 
 
 class ClientTest(ApiCase):
@@ -132,11 +142,29 @@ class ClientTest(ApiCase):
         self.assertFalse(more)
 
     def test_live_stream_prefers_plain_hls(self):
-        self.assertEqual(self.client().live_stream("c1"), chzzk.Stream("https://live/hls.m3u8", chzzk.HLS))
+        stream = self.client().live_stream("c1")
+        self.assertEqual((stream.url, stream.mime, stream.headers), ("https://live/hls.m3u8", chzzk.HLS, {}))
+
+    def test_streams_say_what_plays(self):
+        live = self.client().live_stream("c1").info
+        self.assertEqual((live["title"], live["channel_name"], live["thumbnail"], live["category"]),
+                         ("Playing", "Streamer", "https://thumb/image_720.jpg", "Game"))
+        video = self.client().video_stream(99).info
+        self.assertEqual((video["title"], video["channel_name"], video["channel_image"], video["thumbnail"]),
+                         ("Replay", "Streamer", "https://img/c1.png", "https://img/v.jpg"))
+
+    def test_chat_channel_and_token(self):
+        api = self.client()
+        self.assertEqual(api.live_status("c1")["chat_channel_id"], "N1abcd")
+        self.assertEqual(api.chat_token("N1abcd"), "token-N1abcd-STREAMING")
+        # A guest, even with the cookies: expired ones would fail the chat.
+        self.client("a", "b").chat_token("N1abcd")
+        self.assertNotIn("Cookie", FakeApi.requests[-1][2])
 
     def test_live_status(self):
         self.assertEqual(self.client().live_status("c1"), {"live": True, "title": "Playing", "category": "Game",
-                                                           "open_date": "2026-12-11 11:54:23"})
+                                                           "open_date": "2026-12-11 11:54:23",
+                                                           "chat_channel_id": "N1abcd"})
         self.assertFalse(self.client().live_status("off")["live"])
         self.assertEqual(FakeApi.requests[-1][0], "/polling/v2/channels/off/live-status")
 
@@ -158,7 +186,8 @@ class ClientTest(ApiCase):
         self.assertNotIn("+", stream.kodi_path().partition("|")[2])
 
     def test_replay_plays_the_live_recording(self):
-        self.assertEqual(self.client().video_stream(100), chzzk.Stream("https://live/hls.m3u8", chzzk.HLS))
+        stream = self.client().video_stream(100)
+        self.assertEqual((stream.url, stream.mime), ("https://live/hls.m3u8", chzzk.HLS))
 
     def test_no_cookie_without_both(self):
         self.assertFalse(self.client("a", "").logged_in)
@@ -300,6 +329,219 @@ class TvTest(unittest.TestCase):
             tv.refresh(StubClient(error=chzzk.ChzzkError(None, "timeout")), self.folder, "Off air", self.NOW)
 
 
+class FakeChatServer:
+    """One WebSocket client at a time, speaking as kr-ss<N>.chat.naver.com
+    did (checked 2026-12-11). It answers the join, then runs `script`: frames
+    to send, or None to wait for the client's next message."""
+
+    def __init__(self, script):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.received = []
+        self.script = script
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def connect(self, host):
+        self.host = host
+        return chat.WebSocket("127.0.0.1", port=self.listener.getsockname()[1], timeout=0.5, secure=False)
+
+    def serve(self):
+        conn, _ = self.listener.accept()
+        self.conn = conn
+        request = b""
+        while b"\r\n\r\n" not in request:
+            chunk = conn.recv(4096)
+            if not chunk:
+                return
+            request += chunk
+        key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
+        accept = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+        conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                     b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+        self.buffer = b""
+        try:
+            self.converse()
+        except (EOFError, OSError):
+            pass  # The client closed.
+        finally:
+            conn.close()
+            self.listener.close()
+
+    def converse(self):
+        conn = self.conn
+        self.receive()
+        self.send({"cmd": chat.CONNECTED, "retCode": 0, "bdy": {"sid": "s1"}})
+        for step in self.script:
+            if step is None:
+                self.receive()
+            else:
+                conn.sendall(step if isinstance(step, bytes) else frame(json.dumps(step).encode()))
+
+    def send(self, command):
+        self.conn.sendall(frame(json.dumps(command).encode()))
+
+    def receive(self):
+        """A client frame, unmasked: JSON text, or (opcode, payload) otherwise."""
+        def read(size):
+            while len(self.buffer) < size:
+                chunk = self.conn.recv(4096)
+                if not chunk:
+                    raise EOFError("closed")
+                self.buffer += chunk
+            data, self.buffer = self.buffer[:size], self.buffer[size:]
+            return data
+        first, second = read(2)
+        assert second & 0x80, "client frames are masked"
+        size = second & 0x7F
+        if size == 126:
+            size = struct.unpack("!H", read(2))[0]
+        mask = read(4)
+        data = bytes(b ^ mask[i % 4] for i, b in enumerate(read(size)))
+        self.received.append(json.loads(data) if first & 0x0F == 1 else (first & 0x0F, data))
+
+
+def frame(data, opcode=1, final=True):
+    size = len(data)
+    head = struct.pack("!BB", (0x80 if final else 0) | opcode, size) if size < 126 else \
+        struct.pack("!BBH", (0x80 if final else 0) | opcode, 126, size)
+    return head + data
+
+
+def chat_entry(nick, msg):
+    return {"uid": "u", "msg": msg, "msgTypeCode": 1, "profile": json.dumps({"nickname": nick}),
+            "extras": "{}"}
+
+
+class ChatTest(unittest.TestCase):
+    def test_server_follows_the_web_client(self):
+        self.assertEqual(chat.server("N2v6De"), "kr-ss2.chat.naver.com")
+
+    def test_message_without_emoticons_and_empty_ones_dropped(self):
+        self.assertEqual(chat.message_item(chat_entry("닉", "안녕 {:d_47:} 하세요\n")),
+                         {"nick": "닉", "text": "안녕 하세요", "donation": False})
+        self.assertIsNone(chat.message_item(chat_entry("닉", "{:d_47:}")))
+        self.assertEqual(chat.message_item({"msg": "", "profile": "null"}, donation=True),
+                         {"nick": "", "text": "", "donation": True})
+        self.assertEqual(chat.message_item({"msg": "hi", "profile": "not json"})["nick"], "")
+
+    def test_joins_answers_pings_and_reads_chats_until_closed(self):
+        big = "가" * 100  # Past 125 bytes: the 16-bit length.
+        long_chat = json.dumps({"cmd": chat.CHAT, "bdy": [chat_entry("c", big)]}).encode()
+        server = FakeChatServer([
+            {"cmd": chat.PING},
+            None,
+            frame(b"", opcode=9),
+            None,
+            {"cmd": chat.CHAT, "bdy": [chat_entry("a", "first"), chat_entry("b", "second")]},
+            {"cmd": 94008, "bdy": {}},
+            {"cmd": chat.DONATION, "bdy": [chat_entry("d", "thanks")]},
+            frame(long_chat[:50], final=False) + frame(long_chat[50:], opcode=0),
+            None,  # Silent past the timeout: the client pings.
+        ])
+        room = chat.Chat("N2v6De", "tok", connect=server.connect)
+        got = []
+        reader = threading.Thread(target=lambda: got.extend(room))
+        reader.start()
+        for _ in range(100):
+            if len(server.received) == 4:
+                break
+            threading.Event().wait(0.05)
+        room.close()
+        reader.join(5)
+        self.assertFalse(reader.is_alive())
+        self.assertEqual(server.host, "kr-ss2.chat.naver.com")
+        join = server.received[0]
+        self.assertEqual((join["cmd"], join["cid"], join["bdy"]["accTkn"], join["bdy"]["auth"]),
+                         (chat.CONNECT, "N2v6De", "tok", "READ"))
+        self.assertEqual(server.received[1]["cmd"], chat.PONG)
+        self.assertEqual(server.received[2], (10, b""))
+        self.assertEqual(server.received[3]["cmd"], chat.PING)
+        self.assertEqual([(m["nick"], m["text"], m["donation"]) for m in got],
+                         [("a", "first", False), ("b", "second", False), ("d", "thanks", True), ("c", big, False)])
+
+    def test_silent_connection_ends_after_an_unanswered_ping(self):
+        server = FakeChatServer([None, None])
+        room = chat.Chat("N2v6De", "tok", connect=server.connect)
+        self.assertEqual(list(room), [])
+        self.assertEqual(server.received[1]["cmd"], chat.PING)
+        room.close()
+
+    def test_close_from_another_thread_ends_the_wait(self):
+        server = FakeChatServer([None])
+        room = chat.Chat("N2v6De", "tok", connect=server.connect)
+        room.ws.sock.settimeout(None)
+        threading.Timer(0.2, room.close).start()
+        self.assertEqual(list(room), [])
+
+
+def truetype(widths, units=1000, ascender=800, descender=-200):
+    """A font with just the tables bubbles.Font reads: widths maps characters
+    to advances, glyph 0 (missing) advances 500."""
+    chars = sorted(widths, key=ord)
+    advances = [500] + [widths[c] for c in chars]
+    head = bytes(18) + struct.pack(">H", units) + bytes(34)
+    hhea = bytes(4) + struct.pack(">hh", ascender, descender) + bytes(26) + struct.pack(">H", len(advances))
+    hmtx = b"".join(struct.pack(">Hh", a, 0) for a in advances)
+    # Format 4, one segment per character (delta maps it to its glyph), then the end.
+    codes = [ord(c) for c in chars] + [0xFFFF]
+    deltas = [(i + 1 - code) & 0xFFFF for i, code in enumerate(codes[:-1])] + [1]
+    n = len(codes)
+    sub = struct.pack(">HHHHHHH", 4, 16 + 8 * n, 0, 2 * n, 0, 0, 0)
+    sub += struct.pack(f">{n}H", *codes) + b"\0\0" + struct.pack(f">{n}H", *codes)
+    sub += struct.pack(f">{n}H", *deltas) + bytes(2 * n)
+    cmap = struct.pack(">HHHHI", 0, 1, 3, 1, 12) + sub
+    tables = [(b"cmap", cmap), (b"head", head), (b"hhea", hhea), (b"hmtx", hmtx)]
+    offset = 12 + 16 * len(tables)
+    directory, body = b"", b""
+    for tag, data in tables:
+        directory += tag + struct.pack(">III", 0, offset + len(body), len(data))
+        body += data
+    return struct.pack(">IHHHH", 0x10000, len(tables), 0, 0, 0) + directory + body
+
+
+# At size 10 for 1000 units: "가" 10 px, "a" 5 px, " " 2.5 px, a line 10 px.
+FONT = truetype({"가": 1000, "a": 500, " ": 250, "b": 500})
+
+
+class BubblesTest(unittest.TestCase):
+    def setUp(self):
+        self.font = bubbles.Font(FONT, 10)
+
+    def test_kodi_tags_in_chat_show_as_typed(self):
+        self.assertEqual(bubbles.plain("a[CR]b [color red]x[/COLOR] [B]"), "a［CR]b ［color red]x［/COLOR] ［B]")
+        self.assertEqual(bubbles.plain("[Bob] [CRAZY] [1]"), "[Bob] [CRAZY] [1]")
+
+    def test_widths_from_the_font(self):
+        self.assertEqual(self.font.line_height, 10)
+        self.assertEqual(self.font.width("가a a"), 22.5)
+        self.assertEqual(self.font.width("?"), 5)  # Not in the font: the missing glyph.
+
+    def test_wrap_at_spaces_and_inside_long_words(self):
+        self.assertEqual(bubbles.wrap("aa aa aa", self.font, 30), ["aa aa", "aa"])
+        self.assertEqual(bubbles.wrap("a 가가가가가", self.font, 30), ["a 가가", "가가가"])
+        self.assertEqual(bubbles.wrap("aaaaaa", self.font, 30), ["aaaaaa"])
+        self.assertEqual(bubbles.wrap("", self.font, 30), [""])
+
+    def test_stack_newest_at_the_bottom_with_nicknames_over(self):
+        messages = [{"nick": "x", "text": "aa", "donation": False},
+                    {"nick": "", "text": "가 가", "donation": True},
+                    {"nick": "y", "text": "가가가가가가가가가가가가", "donation": False}]
+        line = self.font.line_height
+        pad_x, pad_y, slack = bubbles.PADDING_X, bubbles.PADDING_Y, bubbles.SLACK
+        width = 2 * pad_x + slack + 100  # Ten "가" a line.
+        placed = bubbles.stack(messages, self.font, self.font, width, 0, 1000)
+        newest, middle, oldest = placed
+        self.assertEqual(newest[1], ["가가가가가가가가가가", "가가"])
+        self.assertEqual(newest[2:], (1000 - 2 * line - 2 * pad_y, 100 + slack + 2 * pad_x, 2 * line + 2 * pad_y,
+                                      1000 - 2 * line - 2 * pad_y - bubbles.NICK_GAP - line))
+        # No nickname to show: nothing over the bubble.
+        self.assertEqual(middle[5], None)
+        self.assertEqual(middle[2] + middle[4], newest[5] - bubbles.GAP)
+        self.assertEqual(oldest[0]["nick"], "x")
+        # Without nicknames, and only what fits.
+        self.assertEqual([p[5] for p in bubbles.stack(messages, self.font, None, width, 0, 1000)], [None] * 3)
+        self.assertEqual(len(bubbles.stack(messages, self.font, None, width, 1000 - 50, 1000)), 1)
+
+
 class FakeKodi:
     """Just enough of xbmc, xbmcaddon, xbmcgui and xbmcplugin for default.py."""
 
@@ -309,11 +551,22 @@ class FakeKodi:
         self.resolved = None
         self.ended = None
         self.notifications = []
+        self.home = {}
         kodi = self
 
+        class Window:
+            def __init__(self, window_id):
+                assert window_id == 10000
+
+            def setProperty(self, key, value):
+                kodi.home[key] = value
+
         class Tag:
+            def __init__(self):
+                self.info = {}
+
             def __getattr__(self, name):
-                return lambda *args: None
+                return lambda *args: self.info.__setitem__(name, args[0] if len(args) == 1 else args)
 
         class ListItem:
             def __init__(self, label="", path=""):
@@ -323,7 +576,9 @@ class FakeKodi:
                 self.art = art
 
             def getVideoInfoTag(self):
-                return Tag()
+                if not hasattr(self, "tag"):
+                    self.tag = Tag()
+                return self.tag
 
             def setProperty(self, key, value):
                 self.props[key] = value
@@ -366,7 +621,8 @@ class FakeKodi:
         self.modules = {
             "xbmc": types.SimpleNamespace(log=lambda *a: None, LOGWARNING=2, executebuiltin=kodi.builtins.append),
             "xbmcaddon": types.SimpleNamespace(Addon=Addon),
-            "xbmcgui": types.SimpleNamespace(ListItem=ListItem, Dialog=Dialog, NOTIFICATION_ERROR="error"),
+            "xbmcgui": types.SimpleNamespace(ListItem=ListItem, Dialog=Dialog, Window=Window,
+                                             NOTIFICATION_ERROR="error"),
             "xbmcplugin": types.SimpleNamespace(addDirectoryItem=add, setResolvedUrl=resolve,
                                                 endOfDirectory=end, setContent=lambda *a: None),
             "xbmcvfs": types.SimpleNamespace(translatePath=lambda path: path),
@@ -447,8 +703,16 @@ class PluginTest(ApiCase):
         self.assertIn("Accept=application%2Fdash%2Bxml", item.props["inputstream.adaptive.manifest_headers"])
 
     def test_play_live_hls_through_ffmpegdirect_in_real_time(self):
-        succeeded, item = self.run_plugin("play_live", "?id=c1").resolved
+        kodi = self.run_plugin("play_live", "?id=c1")
+        succeeded, item = kodi.resolved
         self.assertEqual((succeeded, item.path), (True, "https://live/hls.m3u8"))
+        # For the service to show the chat.
+        self.assertEqual(kodi.home, {"plugin.video.chzzk.chat": "c1"})
+        # For Kodi to show, and Home Assistant through Player.GetItem.
+        self.assertEqual(item.label, "Streamer - Playing")
+        self.assertEqual(item.art["thumb"], "https://thumb/image_720.jpg")
+        self.assertEqual((item.tag.info["setTitle"], item.tag.info["setArtists"], item.tag.info["setGenres"]),
+                         ("Playing", ["Streamer"], ["Game"]))
         self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
                                       "inputstream.ffmpegdirect.manifest_type": "hls",
                                       "inputstream.ffmpegdirect.is_realtime_stream": "true"})
@@ -456,6 +720,7 @@ class PluginTest(ApiCase):
     def test_failed_playback_tells_kodi_and_the_user(self):
         kodi = self.run_plugin("play_live", "?id=off")
         self.assertFalse(kodi.resolved[0])
+        self.assertEqual(kodi.home, {})
         self.assertEqual(kodi.notifications, ["#32040"])
         kodi = self.run_plugin("followings")
         self.assertFalse(kodi.ended)
