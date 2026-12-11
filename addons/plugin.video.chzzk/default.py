@@ -165,13 +165,18 @@ def channel(query):
     end()
 
 
-def play(stream):
+def play(stream, live=False):
     item = xbmcgui.ListItem(path=stream.kodi_path())
     item.setMimeType(stream.mime)
     item.setContentLookup(False)
-    if stream.mime == chzzk.DASH:
-        # CHZZK's HLS segments carry video and audio in one fMP4 file; inputstream.adaptive
-        # plays their video without sound, so HLS is left to Kodi's own demuxer.
+    if stream.mime == chzzk.HLS:
+        # CHZZK's HLS segments carry video and audio in one fMP4 file: inputstream.adaptive
+        # plays them without sound, and Kodi's own demuxer ends a live after one playlist.
+        item.setProperty("inputstream", "inputstream.ffmpegdirect")
+        item.setProperty("inputstream.ffmpegdirect.manifest_type", "hls")
+        if live:
+            item.setProperty("inputstream.ffmpegdirect.is_realtime_stream", "true")
+    else:
         item.setProperty("inputstream", "inputstream.adaptive")
         # Kodi 20 needs the type; inputstream.adaptive 21 and later work it out.
         item.setProperty("inputstream.adaptive.manifest_type", "mpd")
@@ -181,7 +186,7 @@ def play(stream):
 
 
 def play_live(query):
-    play(client().live_stream(query["id"]))
+    play(client().live_stream(query["id"]), live=True)
 
 
 def play_video(query):

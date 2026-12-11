@@ -15,14 +15,14 @@
 
 ## 재생
 
-HLS는 Kodi 기본 재생기(FFmpeg)가, DASH는 `inputstream.adaptive`가 재생합니다. `inputstream.adaptive`는 Kodi 공식 저장소에 있어서, 없으면 이 애드온을 설치할 때 함께 설치됩니다.
+HLS는 `inputstream.ffmpegdirect`가, DASH는 `inputstream.adaptive`가 재생합니다. 둘 다 Kodi 공식 저장소에 있어서, 없으면 이 애드온을 설치할 때 함께 설치됩니다. 설치돼 있어도 꺼져 있으면(OSMC 기본값) 애드온 > 내 애드온 > VideoPlayer InputStream에서 켜야 합니다.
 
-치지직 HLS는 한 fMP4 세그먼트에 영상과 소리가 함께 들어 있습니다. `inputstream.adaptive`로 재생하면 영상만 나오고 소리가 나지 않아서(Vero V, Kodi 21에서 확인) HLS에는 쓰지 않습니다.
+치지직 HLS는 한 fMP4 세그먼트에 영상과 소리가 함께 들어 있습니다. Vero V(Kodi 21)에서 `inputstream.adaptive`는 영상만 나오고 소리가 나지 않았고, Kodi 기본 재생기(FFmpeg 6.0)는 라이브를 재생 목록 하나만큼(15~20초) 재생하고 끝냈습니다. `inputstream.ffmpegdirect`에 실시간 스트림이라고 알려 주면 둘 다 정상입니다.
 
 - **라이브**: 채널의 live-detail에 있는 HLS 재생 목록을 씁니다. 저지연 HLS(LLHLS)도 있지만, Kodi에서 더 안정적인 일반 HLS를 먼저 고릅니다.
 - **동영상**: 지난 방송 다시보기에 라이브 녹화본(HLS)이 있으면 그것을 씁니다. 없으면 NAVER 동영상 재생 API의 DASH(MPD)를 씁니다. 이 API는 `Accept: application/dash+xml`을 보내야 MPD를 주기 때문에, 그 헤더를 재생 주소에 붙여 넘깁니다.
 
-HLS 화질은 Kodi가 고릅니다. 설정 > 시스템 > 인터넷 접속의 대역폭 제한(`network.bandwidth`)이 없으면 가장 높은 화질을 씁니다. DASH 화질은 `inputstream.adaptive` 설정에서 바꿉니다.
+HLS는 가장 높은 화질로 재생합니다(Vero V에서 1080p 확인). DASH 화질은 `inputstream.adaptive` 설정에서 바꿉니다.
 
 ## NID 쿠키 (선택)
 
