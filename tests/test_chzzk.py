@@ -63,6 +63,7 @@ ANSWERS = {
     "/service/v3/videos/101": lambda q: ok({"videoNo": 101, "videoId": None, "inKey": None, "adult": True}),
     "/polling/v2/channels/c1/live-status": lambda q: ok({"status": "OPEN", "liveTitle": "Playing",
                                                          "liveCategoryValue": "Game", "chatChannelId": "N1abcd",
+                                                         "concurrentUserCount": 77,
                                                          "openDate": "2026-12-11 11:54:23"}),
     "/nng_main/v1/chats/access-token": lambda q: ok({"accessToken": f"token-{q['channelId']}-{q['chatType']}",
                                                      "extraToken": "x"}),
@@ -170,6 +171,7 @@ class ClientTest(ApiCase):
 
     def test_live_status(self):
         self.assertEqual(self.client().live_status("c1"), {"live": True, "title": "Playing", "category": "Game",
+                                                           "viewers": 77,
                                                            "open_date": "2026-12-11 11:54:23",
                                                            "chat_channel_id": "N1abcd"})
         self.assertFalse(self.client().live_status("off")["live"])
@@ -260,6 +262,7 @@ class StubClient:
             raise chzzk.ChzzkError(None, "timeout")
         live = channel_id != "off"
         return {"live": live, "title": f"{channel_id} title" if live else "Earlier", "category": "Game",
+                "viewers": {"c2": 500}.get(channel_id, 10),
                 "open_date": "2026-12-11 11:54:23"}
 
 
@@ -342,10 +345,11 @@ class TvTest(unittest.TestCase):
                             lives={"c1": {"thumbnail": "https://thumb/c1.jpg"}})
         tv.refresh(client, self.folder, "Off air", self.NOW)
         entries = [line for line in self.read("channels.m3u").splitlines() if line.startswith("#EXTINF")]
-        self.assertEqual([e.split('"')[1] for e in entries], ["c1", "c2", "f1", "f2"])
+        # The lives by viewers (c2 500, c1 10), then the rest in their order.
+        self.assertEqual([e.split('"')[1] for e in entries], ["c2", "c1", "f1", "f2"])
         # A live without a thumbnail, and the channels off air, keep the channel's image.
         self.assertEqual([e.split('tvg-logo="')[1].split('"')[0] for e in entries],
-                         ["https://thumb/c1.jpg", "https://img/c2.png", "https://img/f1.png", "https://img/f2.png"])
+                         ["https://img/c2.png", "https://thumb/c1.jpg", "https://img/f1.png", "https://img/f2.png"])
 
     def test_logged_in_shows_the_followed_channels_only_and_asks_the_live_ones(self):
         tv.pick(self.folder, picked("p"))

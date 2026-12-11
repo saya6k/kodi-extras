@@ -92,9 +92,10 @@ def channels(client, picked):
                 if error.status is None:
                     raise
                 channel.update(live=False)
-    # The lives first, each list in its own order: Kodi (and Home Assistant's
-    # channel list, which follows it) keeps the playlist's order.
-    return sorted(found, key=lambda c: not c["live"])
+    # The lives first, most watched first, then the rest in their own order:
+    # Kodi (and Home Assistant's channel list, which follows it) keeps the
+    # playlist's order.
+    return sorted(found, key=lambda c: (not c["live"], -c.get("viewers", 0) if c["live"] else 0))
 
 
 def one_line(text):
