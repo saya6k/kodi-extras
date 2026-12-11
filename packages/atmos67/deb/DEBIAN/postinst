@@ -1,8 +1,20 @@
 #!/bin/sh
 set -e
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-deconfigure ] || [ "$1" = abort-remove ]; then
+    # As dh_installsystemd does: a new install enables the services, an
+    # upgrade or reinstall keeps them disabled if the user disabled them.
+    for unit in atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service; do
+        deb-systemd-helper unmask "$unit" >/dev/null || true
+        if deb-systemd-helper --quiet was-enabled "$unit"; then
+            deb-systemd-helper enable "$unit" >/dev/null || true
+        else
+            deb-systemd-helper update-state "$unit" >/dev/null || true
+        fi
+    done
+fi
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     modprobe snd-aloop || echo "atmos67: could not load snd-aloop; reboot to load it" >&2
     systemctl daemon-reload
-    systemctl enable atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service
-    systemctl restart atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service
+    # Starts only the enabled ones.
+    deb-systemd-invoke restart atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service >/dev/null || true
 fi

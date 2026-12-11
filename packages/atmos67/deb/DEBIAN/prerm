@@ -1,5 +1,5 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-    systemctl disable --now atmos67.service atmos67-phc2sys.service atmos67-ptp4l.service
+    deb-systemd-invoke stop atmos67.service atmos67-phc2sys.service atmos67-ptp4l.service >/dev/null || true
 fi
