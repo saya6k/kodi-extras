@@ -56,7 +56,8 @@ ANSWERS = {
     "/service/v3/channels/adult/live-detail": lambda q: ok(dict(LIVE, status="OPEN", adult=True,
                                                                 livePlaybackJson=None)),
     "/service/v3/videos/99": lambda q: ok({"videoNo": 99, "videoId": "ABC", "inKey": "K/1", "vodStatus": "ABR_HLS",
-                                           "liveRewindPlaybackJson": None, "adult": False}),
+                                           "liveRewindPlaybackJson": None, "adult": False, "videoTitle": "Replay",
+                                           "thumbnailImageUrl": "https://img/v.jpg", "channel": CHANNEL}),
     "/service/v3/videos/100": lambda q: ok({"videoNo": 100, "videoId": "DEF", "inKey": "K2",
                                             "liveRewindPlaybackJson": PLAYBACK}),
     "/service/v3/videos/101": lambda q: ok({"videoNo": 101, "videoId": None, "inKey": None, "adult": True}),
@@ -143,6 +144,14 @@ class ClientTest(ApiCase):
     def test_live_stream_prefers_plain_hls(self):
         stream = self.client().live_stream("c1")
         self.assertEqual((stream.url, stream.mime, stream.headers), ("https://live/hls.m3u8", chzzk.HLS, {}))
+
+    def test_streams_say_what_plays(self):
+        live = self.client().live_stream("c1").info
+        self.assertEqual((live["title"], live["channel_name"], live["thumbnail"], live["category"]),
+                         ("Playing", "Streamer", "https://thumb/image_720.jpg", "Game"))
+        video = self.client().video_stream(99).info
+        self.assertEqual((video["title"], video["channel_name"], video["channel_image"], video["thumbnail"]),
+                         ("Replay", "Streamer", "https://img/c1.png", "https://img/v.jpg"))
 
     def test_chat_channel_and_token(self):
         api = self.client()
@@ -699,6 +708,11 @@ class PluginTest(ApiCase):
         self.assertEqual((succeeded, item.path), (True, "https://live/hls.m3u8"))
         # For the service to show the chat.
         self.assertEqual(kodi.home, {"plugin.video.chzzk.chat": "c1"})
+        # For Kodi to show, and Home Assistant through Player.GetItem.
+        self.assertEqual(item.label, "Streamer - Playing")
+        self.assertEqual(item.art["thumb"], "https://thumb/image_720.jpg")
+        self.assertEqual((item.tag.info["setTitle"], item.tag.info["setArtists"], item.tag.info["setGenres"]),
+                         ("Playing", ["Streamer"], ["Game"]))
         self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
                                       "inputstream.ffmpegdirect.manifest_type": "hls",
                                       "inputstream.ffmpegdirect.is_realtime_stream": "true"})

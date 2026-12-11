@@ -186,7 +186,19 @@ def channel(query):
 
 
 def play(stream, live=False):
-    item = xbmcgui.ListItem(path=stream.kodi_path())
+    info = stream.info
+    # Remotes such as Home Assistant see only the label and the thumbnail
+    # (Player.GetItem leaves out the info tag of a plugin's item): the label
+    # names the streamer too, as the lists do. Without it they show "play_live".
+    label = f"{info['channel_name']} - {info['title']}" if info["channel_name"] else info["title"]
+    item = xbmcgui.ListItem(label, path=stream.kodi_path())
+    item.setArt({"thumb": info["thumbnail"] or info["channel_image"], "icon": info["channel_image"],
+                 "fanart": info["thumbnail"]})
+    tag = item.getVideoInfoTag()
+    tag.setTitle(info["title"])
+    tag.setArtists([info["channel_name"]])
+    tag.setGenres([info["category"]] if info["category"] else [])
+    tag.setPlot(info["channel_name"])
     item.setMimeType(stream.mime)
     item.setContentLookup(False)
     if stream.mime == chzzk.HLS:

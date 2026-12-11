@@ -56,6 +56,8 @@ HLS는 `inputstream.ffmpegdirect`가, DASH는 `inputstream.adaptive`가 재생�
 - **라이브**: 채널의 live-detail에 있는 HLS 재생 목록을 씁니다. 저지연 HLS(LLHLS)도 있지만, Kodi에서 더 안정적인 일반 HLS를 먼저 고릅니다.
 - **동영상**: 지난 방송 다시보기에 라이브 녹화본(HLS)이 있으면 그것을 씁니다. 없으면 NAVER 동영상 재생 API의 DASH(MPD)를 씁니다. 이 API는 `Accept: application/dash+xml`을 보내야 MPD를 주기 때문에, 그 헤더를 재생 주소에 붙여 넘깁니다.
 
+재생하는 항목에는 방송(동영상) 제목, 스트리머, 카테고리, 썸네일을 붙입니다. Kodi 화면의 재생 정보에 나오고, Kodi의 JSON-RPC(`Player.GetItem`)로 Home Assistant 같은 원격 제어에도 갑니다. 다만 `Player.GetItem`은 플러그인 항목의 정보 태그(제목, 아티스트)는 빼고 label과 썸네일만 돌려줍니다. 그래서 label을 목록과 같은 `스트리머 - 제목`으로 붙입니다. Home Assistant의 Kodi 통합에서는 이것이 미디어 제목으로, 썸네일이 엔티티 그림으로 보입니다(2026-12-11 확인).
+
 HLS는 가장 높은 화질로 재생합니다(Vero V에서 1080p 확인). DASH 화질은 `inputstream.adaptive` 설정에서 바꿉니다.
 
 ## NID 쿠키 (선택)

@@ -46,11 +46,14 @@ class AdultOnly(ChzzkError):
 
 
 class Stream:
-    def __init__(self, url, mime, headers=None):
+    def __init__(self, url, mime, headers=None, info=None):
         self.url = url
         self.mime = mime
         # Headers the manifest request needs (Kodi's `url|Header=value`).
         self.headers = headers or {}
+        # What plays, for Kodi to show (and tell remotes such as Home Assistant):
+        # {title, channel_name, channel_image, thumbnail, category}.
+        self.info = info or {}
 
     def kodi_path(self):
         """The URL with the headers in Kodi's `url|Name=value&...` form."""
@@ -62,7 +65,7 @@ class Stream:
         return vars(self) == vars(other)
 
     def __repr__(self):
-        return f"Stream({self.url!r}, {self.mime!r}, {self.headers!r})"
+        return f"Stream({self.url!r}, {self.mime!r}, {self.headers!r}, {self.info!r})"
 
 
 def thumbnail(url):
@@ -224,21 +227,24 @@ class Chzzk:
             raise NotLive()
         url = hls_from_playback_json(content.get("livePlaybackJson"))
         if url:
-            return Stream(url, HLS)
+            return Stream(url, HLS, info=live_item(content))
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")
 
     def video_stream(self, video_no):
         content = self.get(f"/v3/videos/{int(video_no)}") or {}
+        channel = content.get("channel") or {}
+        info = dict(video_item(content), channel_name=channel.get("channelName", ""),
+                    channel_image=channel.get("channelImageUrl") or "")
         # A recent broadcast's replay plays from the live recording.
         url = hls_from_playback_json(content.get("liveRewindPlaybackJson"))
         if url:
-            return Stream(url, HLS)
+            return Stream(url, HLS, info=info)
         if content.get("videoId") and content.get("inKey"):
             # The playback API answers JSON unless the manifest is asked for.
             url = f"{self.vod_playback}/{quote(content['videoId'])}?" + urllib.parse.urlencode({"key": content["inKey"]})
-            return Stream(url, DASH, {"Accept": DASH, "User-Agent": USER_AGENT})
+            return Stream(url, DASH, {"Accept": DASH, "User-Agent": USER_AGENT}, info)
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")
