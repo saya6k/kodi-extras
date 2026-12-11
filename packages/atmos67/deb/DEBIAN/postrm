@@ -3,3 +3,12 @@ set -e
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
 fi
+# As dh_installsystemd does: removal keeps whether the services were enabled
+# for a later reinstall; purge forgets it.
+if [ "$1" = remove ] && [ -x /usr/bin/deb-systemd-helper ]; then
+    deb-systemd-helper mask atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service >/dev/null || true
+fi
+if [ "$1" = purge ] && [ -x /usr/bin/deb-systemd-helper ]; then
+    deb-systemd-helper purge atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service >/dev/null || true
+    deb-systemd-helper unmask atmos67-ptp4l.service atmos67-phc2sys.service atmos67.service >/dev/null || true
+fi
