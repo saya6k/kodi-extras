@@ -71,13 +71,17 @@ def channels(client, picked):
     found = None
     if client.logged_in:
         try:
-            found = [dict(c, open_date="") for c in client.followings()]
+            found = [dict(c, open_date="", thumbnail="") for c in client.followings()]
         except chzzk.ChzzkError as error:
             # Expired cookies fall back to the picked channels.
             if error.status != 401:
                 raise
+        if found:
+            lives = client.following_lives()
+            for channel in found:
+                channel["thumbnail"] = lives.get(channel["channel_id"], {}).get("thumbnail", "")
     if found is None:
-        found = [dict(c, live=True) for c in picked]
+        found = [dict(c, live=True, thumbnail="") for c in picked]
     for channel in found:
         if channel["live"]:
             try:
@@ -88,7 +92,9 @@ def channels(client, picked):
                 if error.status is None:
                     raise
                 channel.update(live=False)
-    return found
+    # The lives first, each list in its own order: Kodi (and Home Assistant's
+    # channel list, which follows it) keeps the playlist's order.
+    return sorted(found, key=lambda c: not c["live"])
 
 
 def one_line(text):
@@ -101,10 +107,12 @@ def m3u_attribute(text):
 
 
 def playlist(channels):
+    """A live's logo is its thumbnail, to tell it from the channels off air."""
     lines = ["#EXTM3U"]
     for c in channels:
+        logo = c["thumbnail"] if c["live"] and c.get("thumbnail") else c["channel_image"]
         lines.append(f'#EXTINF:-1 tvg-id={m3u_attribute(c["channel_id"])} '
-                     f'tvg-logo={m3u_attribute(c["channel_image"])},{one_line(c["channel_name"])}')
+                     f'tvg-logo={m3u_attribute(logo)},{one_line(c["channel_name"])}')
         lines.append(PLAY_LIVE + chzzk.quote(c["channel_id"]))
     return "\n".join(lines) + "\n"
 
