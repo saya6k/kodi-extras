@@ -308,10 +308,12 @@ class PluginTest(ApiCase):
         self.assertEqual(item.props["inputstream.adaptive.manifest_type"], "mpd")
         self.assertIn("Accept=application%2Fdash%2Bxml", item.props["inputstream.adaptive.manifest_headers"])
 
-    def test_play_live_hls(self):
+    def test_play_live_hls_through_ffmpegdirect_in_real_time(self):
         succeeded, item = self.run_plugin("play_live", "?id=c1").resolved
-        self.assertEqual((succeeded, item.path, item.props["inputstream.adaptive.manifest_type"]),
-                         (True, "https://live/hls.m3u8", "hls"))
+        self.assertEqual((succeeded, item.path), (True, "https://live/hls.m3u8"))
+        self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
+                                      "inputstream.ffmpegdirect.manifest_type": "hls",
+                                      "inputstream.ffmpegdirect.is_realtime_stream": "true"})
 
     def test_failed_playback_tells_kodi_and_the_user(self):
         kodi = self.run_plugin("play_live", "?id=off")
