@@ -83,6 +83,22 @@ msgctxt "#32054"
 msgid "Removed from Live TV"
 msgstr "실시간 TV에서 뺐습니다"
 
+msgctxt "#32055"
+msgid "Follow"
+msgstr "팔로우"
+
+msgctxt "#32056"
+msgid "Unfollow"
+msgstr "언팔로우"
+
+msgctxt "#32057"
+msgid "Followed"
+msgstr "팔로우했습니다"
+
+msgctxt "#32058"
+msgid "Unfollowed"
+msgstr "언팔로우했습니다"
+
 msgctxt "#32060"
 msgid "Chat"
 msgstr "채팅"

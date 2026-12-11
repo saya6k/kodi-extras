@@ -1,8 +1,8 @@
 """CHZZK channels for Kodi's Live TV, without Kodi: an M3U playlist and an
 XMLTV guide that the IPTV Simple PVR client (pvr.iptvsimple) reads.
 
-The channels are the followed ones (with the NID cookies) and the ones picked
-in the plugin. A channel plays through the plugin's play_live, so a channel
+The channels are the followed ones with the NID cookies, and without them
+(or once they expire) the ones picked in the plugin. A channel plays through the plugin's play_live, so a channel
 that is not live stays listed and shows as off air in the guide.
 """
 
@@ -64,20 +64,20 @@ def write(folder, name, text):
 
 
 def channels(client, picked):
-    """The followed channels, then the picked ones not among them, each with
+    """The followed channels (logged in) or else the picked ones, each with
     its live: {channel_id, channel_name, channel_image, live, title, category, open_date}.
 
-    The followed list says which are live; the others are asked one by one."""
-    found = []
+    The followed list says which are live; picked ones are asked one by one."""
+    found = None
     if client.logged_in:
         try:
             found = [dict(c, open_date="") for c in client.followings()]
         except chzzk.ChzzkError as error:
-            # Expired cookies should not take the picked channels down with them.
+            # Expired cookies fall back to the picked channels.
             if error.status != 401:
                 raise
-    known = {c["channel_id"] for c in found}
-    found += [dict(c, live=True) for c in picked if c["channel_id"] not in known]
+    if found is None:
+        found = [dict(c, live=True) for c in picked]
     for channel in found:
         if channel["live"]:
             try:
