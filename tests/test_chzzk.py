@@ -68,6 +68,8 @@ ANSWERS = {
                                                      "extraToken": "x"}),
     "/polling/v2/channels/off/live-status": lambda q: ok({"status": "CLOSE", "liveTitle": "Earlier",
                                                           "openDate": "2026-12-10 20:00:00"}),
+    "/service/v1/channels/following-lives": lambda q: ok({"totalCount": 1, "followingList": [
+        {"channelId": "c1", "channel": CHANNEL, "liveInfo": LIVE}]}),
     "POST /service/v1/channels/c1/follow": lambda q: ok(None),
     "DELETE /service/v1/channels/c1/follow": lambda q: ok(None),
     "/service/v1/channels/followings": lambda q: (
@@ -199,6 +201,11 @@ class ClientTest(ApiCase):
         self.client("a", "").popular_lives()
         self.assertNotIn("Cookie", FakeApi.requests[-1][2])
 
+    def test_following_lives_by_channel(self):
+        lives = self.client("a", "b").following_lives()
+        self.assertEqual(list(lives), ["c1"])
+        self.assertEqual((lives["c1"]["thumbnail"], lives["c1"]["viewers"]), ("https://thumb/image_720.jpg", 1234))
+
     def test_follow_and_unfollow_as_the_account(self):
         api = self.client("a", "b")
         api.follow("c1")
@@ -233,9 +240,12 @@ class ClientTest(ApiCase):
 class StubClient:
     """The client calls tv.py makes, without HTTP."""
 
-    def __init__(self, followings=None, error=None):
+    def __init__(self, followings=None, error=None, lives=None):
         self.logged_in = followings is not None or error is not None
-        self.follows, self.error, self.asked = followings or [], error, []
+        self.follows, self.error, self.asked, self.lives = followings or [], error, [], lives or {}
+
+    def following_lives(self):
+        return self.lives
 
     def followings(self):
         if self.error:
@@ -308,8 +318,9 @@ class TvTest(unittest.TestCase):
         tv.pick(self.folder, dict(picked("c1"), channel_name="Bad\x01name"))
         tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
         guide = xml.dom.minidom.parseString(self.read("guide.xml").encode("utf-8"))
-        self.assertEqual([t.firstChild.data for t in guide.getElementsByTagName("title")], ["Off air", "c1 title"])
-        self.assertEqual(guide.getElementsByTagName("display-name")[1].firstChild.data, "Badname")
+        # The live first.
+        self.assertEqual([t.firstChild.data for t in guide.getElementsByTagName("title")], ["c1 title", "Off air"])
+        self.assertEqual(guide.getElementsByTagName("display-name")[0].firstChild.data, "Badname")
         tv.pick(self.folder, picked("down"))
         with self.assertRaises(chzzk.ChzzkError):
             tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
@@ -326,12 +337,22 @@ class TvTest(unittest.TestCase):
         self.assertEqual(tv.opened("", self.NOW), self.NOW)
         self.assertEqual(tv.opened("2026-13-40 00:00:00", self.NOW), self.NOW)
 
+    def test_lives_first_with_their_thumbnails_as_logos(self):
+        client = StubClient([followed("f1", False), followed("c1", True), followed("f2", False), followed("c2", True)],
+                            lives={"c1": {"thumbnail": "https://thumb/c1.jpg"}})
+        tv.refresh(client, self.folder, "Off air", self.NOW)
+        entries = [line for line in self.read("channels.m3u").splitlines() if line.startswith("#EXTINF")]
+        self.assertEqual([e.split('"')[1] for e in entries], ["c1", "c2", "f1", "f2"])
+        # A live without a thumbnail, and the channels off air, keep the channel's image.
+        self.assertEqual([e.split('tvg-logo="')[1].split('"')[0] for e in entries],
+                         ["https://thumb/c1.jpg", "https://img/c2.png", "https://img/f1.png", "https://img/f2.png"])
+
     def test_logged_in_shows_the_followed_channels_only_and_asks_the_live_ones(self):
         tv.pick(self.folder, picked("p"))
         client = StubClient([followed("f1", False), followed("c1", True)])
         tv.refresh(client, self.folder, "Off air", self.NOW)
         self.assertEqual([line.rsplit("=", 1)[1] for line in self.read("channels.m3u").splitlines()
-                          if line.startswith("plugin://")], ["f1", "c1"])
+                          if line.startswith("plugin://")], ["c1", "f1"])
         self.assertEqual(client.asked, ["c1"])
 
     def test_expired_cookies_keep_the_picked_channels(self):

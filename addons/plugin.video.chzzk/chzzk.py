@@ -209,6 +209,13 @@ class Chzzk:
         content = self.get("/v1/channels/followings", page=0, size=505, sortType="FOLLOW")
         return [following_item(entry) for entry in content.get("followingList") or []]
 
+    def following_lives(self):
+        """The followed channels' lives, in one request: {channel id: live_item}.
+        The followed list has no thumbnails."""
+        content = self.get("/v1/channels/following-lives", sortType="POPULAR")
+        return {entry.get("channelId"): live_item(entry.get("liveInfo") or {}, entry.get("channel"))
+                for entry in content.get("followingList") or []}
+
     def live_status(self, channel_id):
         """Whether the channel is live, and its live's title, category, start
         (KST, `YYYY-MM-DD HH:MM:SS`) and chat channel: lighter than live-detail,
