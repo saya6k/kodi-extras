@@ -63,6 +63,26 @@ msgctxt "#32033"
 msgid "Search"
 msgstr ""
 
+msgctxt "#32050"
+msgid "Add to Live TV"
+msgstr ""
+
+msgctxt "#32051"
+msgid "Remove from Live TV"
+msgstr ""
+
+msgctxt "#32052"
+msgid "Off air"
+msgstr ""
+
+msgctxt "#32053"
+msgid "Added to Live TV"
+msgstr ""
+
+msgctxt "#32054"
+msgid "Removed from Live TV"
+msgstr ""
+
 msgctxt "#32040"
 msgid "The channel is not live"
 msgstr ""

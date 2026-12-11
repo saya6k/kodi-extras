@@ -5,16 +5,19 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import threading
 import types
 import unittest
 import urllib.parse
+import xml.dom.minidom
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PLUGIN = os.path.join(os.path.dirname(__file__), "..", "addons", "plugin.video.chzzk")
 sys.path.insert(0, PLUGIN)
 
 import chzzk  # noqa: E402
+import tv  # noqa: E402
 
 CHANNEL = {"channelId": "c1", "channelName": "Streamer", "channelImageUrl": "https://img/c1.png",
            "verifiedMark": True}
@@ -51,6 +54,11 @@ ANSWERS = {
     "/service/v3/videos/100": lambda q: ok({"videoNo": 100, "videoId": "DEF", "inKey": "K2",
                                             "liveRewindPlaybackJson": PLAYBACK}),
     "/service/v3/videos/101": lambda q: ok({"videoNo": 101, "videoId": None, "inKey": None, "adult": True}),
+    "/polling/v2/channels/c1/live-status": lambda q: ok({"status": "OPEN", "liveTitle": "Playing",
+                                                         "liveCategoryValue": "Game",
+                                                         "openDate": "2026-12-11 11:54:23"}),
+    "/polling/v2/channels/off/live-status": lambda q: ok({"status": "CLOSE", "liveTitle": "Earlier",
+                                                          "openDate": "2026-12-10 20:00:00"}),
     "/service/v1/channels/followings": lambda q: (
         ok({"totalCount": 2, "followingList": [
             {"channelId": "c2", "channel": {"channelName": "Off", "channelImageUrl": ""},
@@ -88,13 +96,15 @@ class ApiCase(unittest.TestCase):
         self.server = HTTPServer(("127.0.0.1", 0), FakeApi)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.api_url = f"http://127.0.0.1:{self.server.server_address[1]}/service"
+        self.polling_url = f"http://127.0.0.1:{self.server.server_address[1]}/polling"
 
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
 
     def client(self, nid_aut="", nid_ses=""):
-        return chzzk.Chzzk(nid_aut, nid_ses, api=self.api_url, vod_playback="https://vod/playback", timeout=5)
+        return chzzk.Chzzk(nid_aut, nid_ses, api=self.api_url, vod_playback="https://vod/playback",
+                           polling=self.polling_url, timeout=5)
 
 
 class ClientTest(ApiCase):
@@ -123,6 +133,12 @@ class ClientTest(ApiCase):
 
     def test_live_stream_prefers_plain_hls(self):
         self.assertEqual(self.client().live_stream("c1"), chzzk.Stream("https://live/hls.m3u8", chzzk.HLS))
+
+    def test_live_status(self):
+        self.assertEqual(self.client().live_status("c1"), {"live": True, "title": "Playing", "category": "Game",
+                                                           "open_date": "2026-12-11 11:54:23"})
+        self.assertFalse(self.client().live_status("off")["live"])
+        self.assertEqual(FakeApi.requests[-1][0], "/polling/v2/channels/off/live-status")
 
     def test_not_live_and_adult(self):
         with self.assertRaises(chzzk.NotLive):
@@ -170,11 +186,126 @@ class ClientTest(ApiCase):
         self.assertEqual(FakeApi.requests[-1][0], "/service/v1/channels/..%2Flives")
 
 
+class StubClient:
+    """The client calls tv.py makes, without HTTP."""
+
+    def __init__(self, followings=None, error=None):
+        self.logged_in = followings is not None or error is not None
+        self.follows, self.error, self.asked = followings or [], error, []
+
+    def followings(self):
+        if self.error:
+            raise self.error
+        return self.follows
+
+    def live_status(self, channel_id):
+        self.asked.append(channel_id)
+        if channel_id == "gone":
+            raise chzzk.ChzzkError(404, "없음")
+        if channel_id == "down":
+            raise chzzk.ChzzkError(None, "timeout")
+        live = channel_id != "off"
+        return {"live": live, "title": f"{channel_id} title" if live else "Earlier", "category": "Game",
+                "open_date": "2026-12-11 11:54:23"}
+
+
+def picked(channel_id, name="Name"):
+    return {"channel_id": channel_id, "channel_name": name, "channel_image": f"https://img/{channel_id}.png"}
+
+
+def followed(channel_id, live):
+    return dict(picked(channel_id, "Followed"), live=live, title="", viewers=0, category="", description="",
+                followers=0)
+
+
+class TvTest(unittest.TestCase):
+    NOW = tv.datetime.datetime(2026, 12, 11, 4, 0, tzinfo=tv.datetime.timezone.utc)
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+
+    def read(self, name):
+        with open(os.path.join(self.folder, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_picks_are_kept_once_in_order(self):
+        tv.pick(self.folder, picked("a"))
+        tv.pick(self.folder, picked("b"))
+        tv.pick(self.folder, picked("a", "Renamed"))
+        self.assertEqual([(c["channel_id"], c["channel_name"]) for c in tv.load_picked(self.folder)],
+                         [("b", "Name"), ("a", "Renamed")])
+        tv.unpick(self.folder, "b")
+        self.assertEqual([c["channel_id"] for c in tv.load_picked(self.folder)], ["a"])
+
+    def test_playlist_plays_each_channel_through_the_plugin(self):
+        tv.pick(self.folder, dict(picked("c1", 'Quote " & Co\nNext'), channel_image='https://img/c1.png?a=1&b="2"'))
+        tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
+        self.assertEqual(self.read("channels.m3u"), "#EXTM3U\n"
+                         '#EXTINF:-1 tvg-id="c1" tvg-logo="https://img/c1.png?a=1&b=\'2\'",Quote " & Co Next\n'
+                         "plugin://plugin.video.chzzk/play_live?id=c1\n")
+        self.assertEqual(sorted(os.listdir(self.folder)), ["channels.m3u", "guide.xml", "tv_channels.json"])
+
+    def test_guide_shows_the_live_from_its_start_and_off_air_otherwise(self):
+        tv.pick(self.folder, picked("c1"))
+        tv.pick(self.folder, picked("off"))
+        tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
+        guide = xml.dom.minidom.parseString(self.read("guide.xml").encode("utf-8"))
+        programmes = [(p.getAttribute("channel"), p.getAttribute("start"), p.getAttribute("stop"),
+                       p.getElementsByTagName("title")[0].firstChild.data)
+                      for p in guide.getElementsByTagName("programme")]
+        self.assertEqual(programmes, [
+            ("c1", "20261211115423 +0900", "20261211050000 +0000", "c1 title"),
+            ("off", "20261211040000 +0000", "20261211050000 +0000", "Off air"),
+        ])
+        self.assertEqual([c.getAttribute("id") for c in guide.getElementsByTagName("channel")], ["c1", "off"])
+
+    def test_refused_channel_shows_off_air_and_no_answer_keeps_the_files(self):
+        tv.pick(self.folder, picked("gone"))
+        tv.pick(self.folder, dict(picked("c1"), channel_name="Bad\x01name"))
+        tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
+        guide = xml.dom.minidom.parseString(self.read("guide.xml").encode("utf-8"))
+        self.assertEqual([t.firstChild.data for t in guide.getElementsByTagName("title")], ["Off air", "c1 title"])
+        self.assertEqual(guide.getElementsByTagName("display-name")[1].firstChild.data, "Badname")
+        tv.pick(self.folder, picked("down"))
+        with self.assertRaises(chzzk.ChzzkError):
+            tv.refresh(StubClient(), self.folder, "Off air", self.NOW)
+        self.assertNotIn("down", self.read("channels.m3u"))
+        self.assertEqual(sorted(os.listdir(self.folder)), ["channels.m3u", "guide.xml", "tv_channels.json"])
+
+    def test_start_is_never_after_now(self):
+        tv.pick(self.folder, picked("c1"))
+        early = tv.datetime.datetime(2026, 12, 11, 2, 0, tzinfo=tv.datetime.timezone.utc)
+        tv.refresh(StubClient(), self.folder, "Off air", early)
+        self.assertIn('start="20261211020000 +0000"', self.read("guide.xml"))
+
+    def test_unknown_start_is_now(self):
+        self.assertEqual(tv.opened("", self.NOW), self.NOW)
+        self.assertEqual(tv.opened("2026-13-40 00:00:00", self.NOW), self.NOW)
+
+    def test_followed_channels_first_and_only_live_ones_asked(self):
+        tv.pick(self.folder, picked("c1"))
+        tv.pick(self.folder, picked("p"))
+        client = StubClient([followed("f1", False), followed("c1", True)])
+        tv.refresh(client, self.folder, "Off air", self.NOW)
+        self.assertEqual(self.read("channels.m3u").count("play_live"), 3)
+        self.assertEqual([line.rsplit("=", 1)[1] for line in self.read("channels.m3u").splitlines()
+                          if line.startswith("plugin://")], ["f1", "c1", "p"])
+        self.assertEqual(client.asked, ["c1", "p"])
+
+    def test_expired_cookies_keep_the_picked_channels(self):
+        tv.pick(self.folder, picked("p"))
+        tv.refresh(StubClient(error=chzzk.ChzzkError(401, "권한이 없습니다.")), self.folder, "Off air", self.NOW)
+        self.assertIn("id=p", self.read("channels.m3u"))
+        with self.assertRaises(chzzk.ChzzkError):
+            tv.refresh(StubClient(error=chzzk.ChzzkError(None, "timeout")), self.folder, "Off air", self.NOW)
+
+
 class FakeKodi:
     """Just enough of xbmc, xbmcaddon, xbmcgui and xbmcplugin for default.py."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, profile):
         self.items = []
+        self.builtins = []
         self.resolved = None
         self.ended = None
         self.notifications = []
@@ -221,7 +352,7 @@ class FakeKodi:
                 return f"#{string_id} %s" if string_id in (32030, 32043, 32044) else f"#{string_id}"
 
             def getAddonInfo(self, key):
-                return {"id": "plugin.video.chzzk", "name": "CHZZK"}[key]
+                return {"id": "plugin.video.chzzk", "name": "CHZZK", "profile": profile}[key]
 
         def add(handle, url, item, isFolder):
             kodi.items.append((url, item, isFolder))
@@ -233,17 +364,22 @@ class FakeKodi:
             kodi.ended = succeeded
 
         self.modules = {
-            "xbmc": types.SimpleNamespace(log=lambda *a: None, LOGWARNING=2),
+            "xbmc": types.SimpleNamespace(log=lambda *a: None, LOGWARNING=2, executebuiltin=kodi.builtins.append),
             "xbmcaddon": types.SimpleNamespace(Addon=Addon),
             "xbmcgui": types.SimpleNamespace(ListItem=ListItem, Dialog=Dialog, NOTIFICATION_ERROR="error"),
             "xbmcplugin": types.SimpleNamespace(addDirectoryItem=add, setResolvedUrl=resolve,
                                                 endOfDirectory=end, setContent=lambda *a: None),
+            "xbmcvfs": types.SimpleNamespace(translatePath=lambda path: path),
         }
 
 
 class PluginTest(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.profile = tempfile.mkdtemp()
+
     def run_plugin(self, path, query="", settings=None):
-        kodi = FakeKodi(settings or {})
+        kodi = FakeKodi(settings or {}, self.profile)
         saved_modules = {name: sys.modules.get(name) for name in kodi.modules}
         saved_argv = sys.argv
         real_client = chzzk.Chzzk
@@ -251,7 +387,8 @@ class PluginTest(ApiCase):
         sys.argv = [f"plugin://plugin.video.chzzk/{path}", "1", query]
         # default.py makes its client from the cookies alone; point it at the fake API.
         chzzk.Chzzk = lambda nid_aut, nid_ses: real_client(nid_aut, nid_ses, api=self.api_url,
-                                                           vod_playback="https://vod/playback", timeout=5)
+                                                           vod_playback="https://vod/playback",
+                                                           polling=self.polling_url, timeout=5)
         try:
             # By path: other add-ons on sys.path have a default.py too.
             spec = importlib.util.spec_from_file_location("chzzk_default", os.path.join(PLUGIN, "default.py"))
@@ -292,6 +429,7 @@ class PluginTest(ApiCase):
         self.assertEqual(urls[:2], ["plugin://plugin.video.chzzk/play_live?id=c1",
                                     "plugin://plugin.video.chzzk/play_video?no=99"])
         self.assertEqual(urls[-1], "plugin://plugin.video.chzzk/channel?id=c1&page=1")
+        self.assertIn("#32050", dict(kodi.items[0][1].menu))
 
     def test_search_asks_for_the_keyword(self):
         kodi = self.run_plugin("search_lives")
@@ -322,6 +460,20 @@ class PluginTest(ApiCase):
         kodi = self.run_plugin("followings")
         self.assertFalse(kodi.ended)
         self.assertEqual(kodi.notifications, ["#32042"])
+
+    def test_live_tv_menu_adds_and_removes_the_channel(self):
+        menu = dict(self.run_plugin("popular").items[0][1].menu)
+        self.assertEqual(menu["#32050"], "RunPlugin(plugin://plugin.video.chzzk/tv_add?id=c1&name=Streamer"
+                                         "&image=https%3A%2F%2Fimg%2Fc1.png)")
+        kodi = self.run_plugin("tv_add", "?" + menu["#32050"].split("?", 1)[1].rstrip(")"))
+        self.assertEqual((kodi.notifications, kodi.builtins), (["#32053"], ["Container.Refresh"]))
+        with open(os.path.join(self.profile, "channels.m3u"), encoding="utf-8") as f:
+            self.assertIn("plugin://plugin.video.chzzk/play_live?id=c1", f.read())
+        menu = dict(self.run_plugin("search_channels", "?keyword=x").items[0][1].menu)
+        self.assertEqual(menu["#32051"], "RunPlugin(plugin://plugin.video.chzzk/tv_remove?id=c1)")
+        self.run_plugin("tv_remove", "?id=c1")
+        with open(os.path.join(self.profile, "channels.m3u"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "#EXTM3U\n")
 
 
 if __name__ == "__main__":
