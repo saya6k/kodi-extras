@@ -308,10 +308,10 @@ class PluginTest(ApiCase):
         self.assertEqual(item.props["inputstream.adaptive.manifest_type"], "mpd")
         self.assertIn("Accept=application%2Fdash%2Bxml", item.props["inputstream.adaptive.manifest_headers"])
 
-    def test_play_live_hls(self):
+    def test_play_live_hls_without_inputstream_adaptive(self):
         succeeded, item = self.run_plugin("play_live", "?id=c1").resolved
-        self.assertEqual((succeeded, item.path, item.props["inputstream.adaptive.manifest_type"]),
-                         (True, "https://live/hls.m3u8", "hls"))
+        self.assertEqual((succeeded, item.path), (True, "https://live/hls.m3u8"))
+        self.assertNotIn("inputstream", item.props)
 
     def test_failed_playback_tells_kodi_and_the_user(self):
         kodi = self.run_plugin("play_live", "?id=off")

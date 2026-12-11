@@ -169,11 +169,14 @@ def play(stream):
     item = xbmcgui.ListItem(path=stream.kodi_path())
     item.setMimeType(stream.mime)
     item.setContentLookup(False)
-    item.setProperty("inputstream", "inputstream.adaptive")
-    # Kodi 20 needs the type; inputstream.adaptive 21 and later work it out.
-    item.setProperty("inputstream.adaptive.manifest_type", "mpd" if stream.mime == chzzk.DASH else "hls")
-    if stream.headers:
-        item.setProperty("inputstream.adaptive.manifest_headers", urllib.parse.urlencode(stream.headers, quote_via=urllib.parse.quote))
+    if stream.mime == chzzk.DASH:
+        # CHZZK's HLS segments carry video and audio in one fMP4 file; inputstream.adaptive
+        # plays their video without sound, so HLS is left to Kodi's own demuxer.
+        item.setProperty("inputstream", "inputstream.adaptive")
+        # Kodi 20 needs the type; inputstream.adaptive 21 and later work it out.
+        item.setProperty("inputstream.adaptive.manifest_type", "mpd")
+        if stream.headers:
+            item.setProperty("inputstream.adaptive.manifest_headers", urllib.parse.urlencode(stream.headers, quote_via=urllib.parse.quote))
     xbmcplugin.setResolvedUrl(HANDLE, True, item)
 
 
