@@ -18,6 +18,7 @@ ADDON = xbmcaddon.Addon()
 ROOT = f"plugin://{ADDON.getAddonInfo('id')}/"
 HANDLE = int(sys.argv[1])
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
+CHAT_PROPERTY = "plugin.video.chzzk.chat"
 
 
 def text(string_id):
@@ -205,7 +206,10 @@ def play(stream, live=False):
 
 
 def play_live(query):
-    play(client().live_stream(query["id"]), live=True)
+    stream = client().live_stream(query["id"])
+    # The service shows this channel's chat once the live starts playing.
+    xbmcgui.Window(10000).setProperty(CHAT_PROPERTY, query["id"])
+    play(stream, live=True)
 
 
 def play_video(query):

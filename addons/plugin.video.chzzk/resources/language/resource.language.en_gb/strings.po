@@ -83,6 +83,34 @@ msgctxt "#32054"
 msgid "Removed from Live TV"
 msgstr ""
 
+msgctxt "#32060"
+msgid "Chat"
+msgstr ""
+
+msgctxt "#32061"
+msgid "Show the live chat"
+msgstr ""
+
+msgctxt "#32062"
+msgid "While a live plays, its chat shows over the video in bubbles. The chat is only read: writing to it is not possible."
+msgstr ""
+
+msgctxt "#32063"
+msgid "Side"
+msgstr ""
+
+msgctxt "#32064"
+msgid "Right"
+msgstr ""
+
+msgctxt "#32065"
+msgid "Left"
+msgstr ""
+
+msgctxt "#32066"
+msgid "Show who wrote each"
+msgstr ""
+
 msgctxt "#32040"
 msgid "The channel is not live"
 msgstr ""
