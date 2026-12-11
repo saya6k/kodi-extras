@@ -217,14 +217,15 @@ class Chzzk:
                 for entry in content.get("followingList") or []}
 
     def live_status(self, channel_id):
-        """Whether the channel is live, and its live's title, category, start
-        (KST, `YYYY-MM-DD HH:MM:SS`) and chat channel: lighter than live-detail,
-        no stream."""
+        """Whether the channel is live, and its live's title, category, viewers,
+        start (KST, `YYYY-MM-DD HH:MM:SS`) and chat channel: lighter than
+        live-detail, no stream."""
         content = self.get(f"/v2/channels/{quote(channel_id)}/live-status", api=self.polling) or {}
         return {
             "live": content.get("status") == "OPEN",
             "title": content.get("liveTitle") or "",
             "category": content.get("liveCategoryValue") or "",
+            "viewers": content.get("concurrentUserCount") or 0,
             "open_date": content.get("openDate") or "",
             "chat_channel_id": content.get("chatChannelId") or "",
         }
