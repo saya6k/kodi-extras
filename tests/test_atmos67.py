@@ -76,7 +76,7 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(common.upmix_ms(True, "ac3", 2), 0.0)
         self.assertEqual(common.upmix_ms(True, "dtshd_ma", 2), 0.0)
         self.assertEqual(common.upmix_ms(False, "aac", 2), 0.0)
-        # Multichannel is transcoded to Dolby Digital.
+        # Multichannel PCM is not upmixed.
         self.assertEqual(common.upmix_ms(True, "aac", 6), 0.0)
 
     def test_reads_the_status_answer(self):

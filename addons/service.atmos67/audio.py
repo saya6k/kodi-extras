@@ -11,9 +11,9 @@ DEVICE = "ALSA:hdmi_atmos67"
 # In this order: the passthrough settings only apply once passthrough is on.
 SETTINGS = [
     ("audiooutput.audiodevice", DEVICE),
-    # 2.0 speakers, so that multichannel audio Kodi decodes itself (AAC, FLAC)
-    # is transcoded to Dolby Digital, which atmos67 can decode.
-    ("audiooutput.channels", 1),
+    # 7.1 speakers, so that multichannel audio Kodi decodes itself (AAC, FLAC)
+    # reaches atmos67 as multichannel PCM, not downmixed or transcoded.
+    ("audiooutput.channels", 10),
     ("audiooutput.passthrough", True),
     ("audiooutput.passthroughdevice", DEVICE),
     ("audiooutput.ac3passthrough", True),

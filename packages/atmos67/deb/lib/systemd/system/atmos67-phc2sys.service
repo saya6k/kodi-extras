@@ -9,7 +9,9 @@ EnvironmentFile=-/home/osmc/.kodi/userdata/addon_data/service.atmos67/atmos67.co
 # Only interfaces with hardware time stamping have a clock of their own.
 ExecCondition=/usr/lib/atmos67/atmos67-ptp has-hardware-clock
 ExecStart=/usr/lib/atmos67/atmos67-ptp phc2sys
-Restart=always
+# Not "always": that retries a skipped condition every 5 s for good (the Vero
+# V's st_gmac has no hardware time stamping).
+Restart=on-failure
 RestartSec=5
 
 [Install]
