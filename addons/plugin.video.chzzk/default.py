@@ -41,11 +41,24 @@ def folder(label, route, art=None, **query):
 
 
 PICKED_IDS = None
+FOLLOWED_IDS = None
 
 
 def tv_menu(channel):
-    """The menu entry that adds the channel to Live TV, or takes it out."""
-    global PICKED_IDS
+    """The menu entry that puts the channel in Live TV, or takes it out: with
+    the cookies by following it on CHZZK, without by picking it here."""
+    global PICKED_IDS, FOLLOWED_IDS
+    api = client()
+    if api.logged_in and FOLLOWED_IDS is None:
+        try:
+            FOLLOWED_IDS = {c["channel_id"] for c in api.followings()}
+        except chzzk.ChzzkError:
+            # Expired cookies: Live TV shows the picked channels, so pick.
+            FOLLOWED_IDS = False
+    if api.logged_in and FOLLOWED_IDS is not False:
+        if channel["channel_id"] in FOLLOWED_IDS:
+            return text(32056), f"RunPlugin({url('unfollow', id=channel['channel_id'])})"
+        return text(32055), f"RunPlugin({url('follow', id=channel['channel_id'])})"
     if PICKED_IDS is None:
         PICKED_IDS = {c["channel_id"] for c in tv.load_picked(PROFILE)}
     if channel["channel_id"] in PICKED_IDS:
@@ -244,10 +257,20 @@ def tv_remove(query):
     refresh_tv(32054)
 
 
+def follow(query):
+    client().follow(query["id"])
+    refresh_tv(32057)
+
+
+def unfollow(query):
+    client().unfollow(query["id"])
+    refresh_tv(32058)
+
+
 ROUTES = {
     "": root, "popular": popular, "search_lives": search_lives, "search_channels": search_channels,
     "followings": followings, "channel": channel, "play_live": play_live, "play_video": play_video,
-    "tv_add": tv_add, "tv_remove": tv_remove,
+    "tv_add": tv_add, "tv_remove": tv_remove, "follow": follow, "unfollow": unfollow,
 }
 PLAYBACK = {"play_live", "play_video"}
 

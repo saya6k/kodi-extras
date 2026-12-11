@@ -152,7 +152,7 @@ class Chzzk:
     def logged_in(self):
         return self.cookie is not None
 
-    def get(self, path, api=None, cookie=True, **params):
+    def get(self, path, api=None, cookie=True, method="GET", **params):
         """The `content` of an API answer."""
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         url = f"{api or self.api}{path}" + (f"?{query}" if query else "")
@@ -160,7 +160,8 @@ class Chzzk:
         if self.cookie and cookie:
             headers["Cookie"] = self.cookie
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=self.timeout) as response:
+            request = urllib.request.Request(url, headers=headers, method=method)
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             raise ChzzkError(error.code, api_message(error.read()) or error.reason)
@@ -196,6 +197,13 @@ class Chzzk:
         content = self.get(f"/v1/channels/{quote(channel_id)}/videos", sortType="LATEST", pagingType="PAGE",
                            page=page, size=PAGE_SIZE)
         return [video_item(v) for v in content.get("data") or []], page + 1 < (content.get("totalPages") or 0)
+
+    def follow(self, channel_id):
+        """Follows the channel as the logged-in account (the NID cookies)."""
+        self.get(f"/v1/channels/{quote(channel_id)}/follow", method="POST")
+
+    def unfollow(self, channel_id):
+        self.get(f"/v1/channels/{quote(channel_id)}/follow", method="DELETE")
 
     def followings(self):
         content = self.get("/v1/channels/followings", page=0, size=505, sortType="FOLLOW")

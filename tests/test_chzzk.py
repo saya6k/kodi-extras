@@ -68,6 +68,8 @@ ANSWERS = {
                                                      "extraToken": "x"}),
     "/polling/v2/channels/off/live-status": lambda q: ok({"status": "CLOSE", "liveTitle": "Earlier",
                                                           "openDate": "2026-12-10 20:00:00"}),
+    "POST /service/v1/channels/c1/follow": lambda q: ok(None),
+    "DELETE /service/v1/channels/c1/follow": lambda q: ok(None),
     "/service/v1/channels/followings": lambda q: (
         ok({"totalCount": 2, "followingList": [
             {"channelId": "c2", "channel": {"channelName": "Off", "channelImageUrl": ""},
@@ -85,15 +87,18 @@ class FakeApi(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         query = dict(urllib.parse.parse_qsl(parsed.query))
-        FakeApi.requests.append((parsed.path, query, dict(self.headers)))
+        FakeApi.requests.append((parsed.path, query, dict(self.headers), self.command))
         FakeApi.cookie = self.headers.get("Cookie")
-        status, body = ANSWERS.get(parsed.path, lambda q: (404, {"code": 404, "message": "없음"}))(query)
+        key = parsed.path if self.command == "GET" else f"{self.command} {parsed.path}"
+        status, body = ANSWERS.get(key, lambda q: (404, {"code": 404, "message": "없음"}))(query)
         data = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    do_POST = do_DELETE = do_GET
 
     def log_message(self, *args):
         pass
@@ -193,6 +198,16 @@ class ClientTest(ApiCase):
         self.assertFalse(self.client("a", "").logged_in)
         self.client("a", "").popular_lives()
         self.assertNotIn("Cookie", FakeApi.requests[-1][2])
+
+    def test_follow_and_unfollow_as_the_account(self):
+        api = self.client("a", "b")
+        api.follow("c1")
+        self.assertEqual((FakeApi.requests[-1][0], FakeApi.requests[-1][3]), ("/service/v1/channels/c1/follow", "POST"))
+        self.assertIn("NID_AUT=a", FakeApi.requests[-1][2]["Cookie"])
+        api.unfollow("c1")
+        self.assertEqual(FakeApi.requests[-1][3], "DELETE")
+        with self.assertRaises(chzzk.ChzzkError):
+            api.follow("other")
 
     def test_followings_need_the_cookies(self):
         with self.assertRaises(chzzk.ChzzkError) as raised:
@@ -311,15 +326,13 @@ class TvTest(unittest.TestCase):
         self.assertEqual(tv.opened("", self.NOW), self.NOW)
         self.assertEqual(tv.opened("2026-13-40 00:00:00", self.NOW), self.NOW)
 
-    def test_followed_channels_first_and_only_live_ones_asked(self):
-        tv.pick(self.folder, picked("c1"))
+    def test_logged_in_shows_the_followed_channels_only_and_asks_the_live_ones(self):
         tv.pick(self.folder, picked("p"))
         client = StubClient([followed("f1", False), followed("c1", True)])
         tv.refresh(client, self.folder, "Off air", self.NOW)
-        self.assertEqual(self.read("channels.m3u").count("play_live"), 3)
         self.assertEqual([line.rsplit("=", 1)[1] for line in self.read("channels.m3u").splitlines()
-                          if line.startswith("plugin://")], ["f1", "c1", "p"])
-        self.assertEqual(client.asked, ["c1", "p"])
+                          if line.startswith("plugin://")], ["f1", "c1"])
+        self.assertEqual(client.asked, ["c1"])
 
     def test_expired_cookies_keep_the_picked_channels(self):
         tv.pick(self.folder, picked("p"))
@@ -740,6 +753,20 @@ class PluginTest(ApiCase):
         with open(os.path.join(self.profile, "channels.m3u"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "#EXTM3U\n")
 
+
+    def test_logged_in_the_menu_follows_and_unfollows(self):
+        cookies = {"nid_aut": "a", "nid_ses": "b"}
+        # c1 is followed (the fake followings): unfollow it.
+        menu = dict(self.run_plugin("popular", settings=cookies).items[0][1].menu)
+        self.assertEqual(menu["#32056"], "RunPlugin(plugin://plugin.video.chzzk/unfollow?id=c1)")
+        self.assertNotIn("#32050", menu)
+        kodi = self.run_plugin("unfollow", "?id=c1", settings=cookies)
+        self.assertIn(("/service/v1/channels/c1/follow", "DELETE"), [(r[0], r[3]) for r in FakeApi.requests])
+        self.assertEqual((kodi.notifications, kodi.builtins), (["#32058"], ["Container.Refresh"]))
+        kodi = self.run_plugin("follow", "?id=c1", settings=cookies)
+        self.assertEqual(kodi.notifications, ["#32057"])
+        with open(os.path.join(self.profile, "channels.m3u"), encoding="utf-8") as f:
+            self.assertEqual(f.read().count("play_live"), 2)  # The fake followings.
 
 if __name__ == "__main__":
     unittest.main()

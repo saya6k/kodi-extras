@@ -83,6 +83,22 @@ msgctxt "#32054"
 msgid "Removed from Live TV"
 msgstr ""
 
+msgctxt "#32055"
+msgid "Follow"
+msgstr ""
+
+msgctxt "#32056"
+msgid "Unfollow"
+msgstr ""
+
+msgctxt "#32057"
+msgid "Followed"
+msgstr ""
+
+msgctxt "#32058"
+msgid "Unfollowed"
+msgstr ""
+
 msgctxt "#32060"
 msgid "Chat"
 msgstr ""
