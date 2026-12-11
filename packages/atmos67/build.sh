@@ -19,7 +19,12 @@ out=out
 
 fetch_atmos67
 export CARGO_TARGET_DIR="$PWD/build/target" CARGO_HOME="${CARGO_HOME:-$PWD/build/cargo-home}"
-(cd "$ATMOS67_SRC" && cargo test --release --target "$target" && cargo build --release --target "$target")
+# Not tests/send.rs, nor the unit test of the multicast interface: qemu-user
+# implements no IP_MULTICAST_IF (ENOPROTOOPT), which the sender sets. They pass
+# on the Vero V itself (2026-12-11).
+(cd "$ATMOS67_SRC" && cargo test --release --target "$target" --bins --test e2e --test samples --test calibrate \
+    -- --skip multicast_interface_pins_outgoing_socket \
+    && cargo build --release --target "$target")
 
 # Assembled off the bind mount, where sed -i fails.
 stage=$(mktemp -d)

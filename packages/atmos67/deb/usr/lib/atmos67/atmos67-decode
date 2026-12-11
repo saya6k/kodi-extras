@@ -1,0 +1,65 @@
+#!/bin/sh
+# usage: atmos67-decode CHANNELS RATE FORMAT
+#
+# Started by ALSA (the "file" plugin of hdmi_atmos67, in /etc/alsa/conf.d)
+# inside the process that plays to the device, normally Kodi as osmc, with
+# what it plays on stdin in the format it chose. Decodes that into the
+# sender's FIFO.
+#
+# Not a capture of the loopback: while a capture holds it open, the Vero V's
+# snd-aloop only lets the player reopen in the capture's format, and Kodi
+# reopens in the new format within a millisecond of closing (PCM to
+# passthrough), long before a capture could follow; it then gives up on the
+# device. The loopback only paces the player.
+set -u
+channels=$1
+rate=$2
+format=$3
+run=/run/atmos67
+fifo=$run/speakers
+
+# Whatever cannot be decoded is still read, or the player would stall.
+discard() {
+    exec cat > /dev/null
+}
+
+# Passthrough arrives as 16-bit stereo or, for TrueHD and DTS-HD, 8
+# channels. What Kodi plays itself (music, menu sounds, AAC and FLAC tracks)
+# arrives as PCM of up to 8 channels at the source's rate, multichannel in
+# ALSA order (FL FR BL BR FC LFE SL SR, seen on the Vero V 2026-12-11), which
+# is atmos67's default --pcm-order.
+case "$format" in
+    S16_LE | S32_LE | FLOAT_LE) ;;
+    *) discard ;;
+esac
+case "$channels" in
+    [2-8]) ;;
+    *) discard ;;
+esac
+# The service is not running.
+[ -p "$fifo" ] && [ -w "$fifo" ] || discard
+
+# The service reads the same files (systemd EnvironmentFile).
+# shellcheck source=/dev/null
+. /etc/atmos67/atmos67.conf
+conf=/home/osmc/.kodi/userdata/addon_data/service.atmos67/atmos67.conf
+if [ -r "$conf" ]; then
+    # shellcheck source=/dev/null
+    . "$conf"
+fi
+if [ -n "${LAYOUT_FILE:-}" ]; then
+    set -- --layout-file "$LAYOUT_FILE"
+else
+    set -- --layout "$LAYOUT"
+fi
+upmix=""
+if [ "${UPMIX:-0}" = 1 ]; then
+    upmix=--upmix
+fi
+
+# One decoder writes at a time: the player opens the device again as soon as
+# it closes it, and two decoders writing at once would split the sender's
+# frames. The one before ends quickly once its input has.
+# shellcheck disable=SC2086
+exec flock "$run/decode.lock" atmos67 "$@" --input-channels "$channels" --input-rate "$rate" \
+    --input-format "$format" --pcm-channel $upmix > "$fifo"

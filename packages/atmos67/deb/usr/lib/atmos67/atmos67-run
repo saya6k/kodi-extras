@@ -1,8 +1,7 @@
 #!/bin/sh
-# Captures what Kodi plays into the ALSA loopback, decodes it and sends the
-# speakers as AES67 streams. The sender runs for as long as the service does;
-# the capture and the decoder restart whenever Kodi reopens the loopback,
-# because the capture has to be opened in the format Kodi chose.
+# Sends the speakers as AES67 streams for as long as the service runs. What
+# Kodi plays to hdmi_atmos67 is decoded by atmos67-decode, which ALSA starts
+# each time Kodi opens the device, into the sender's FIFO.
 #
 # The sender applies the correction MODE selects (off, manual, auto, or measure
 # for the calibration wizard) and takes the volume on its control socket.
@@ -87,70 +86,35 @@ done
 ) &
 watcher=$!
 
-# How Kodi has the loopback open: "closed", or its format, channels and rate.
-params=/proc/asound/Loopback/pcm0p/sub0/hw_params
-pidfile=/run/atmos67-arecord.pid
-rm -f "$pidfile"
-
-# Stereo PCM spread over the layout by the decoder.
-upmix=""
-if [ "${UPMIX:-0}" = 1 ]; then
-    upmix=--upmix
-fi
-
-# The sender reads the decoded speakers from this FIFO. It is stopped by
+# The sender reads the decoded speakers from this FIFO, which the decoders
+# (run as osmc by Kodi) write in turn under decode.lock. It is stopped by
 # ending that input: it plays out what it holds, withdraws its streams with
 # SAP deletions and exits. systemd signals only this script (KillMode=mixed).
 # A last channel marks the PCM Kodi has already set the volume of, which the
 # sender then sends without its own.
 fifo=$run/speakers
 rm -f "$fifo"
-mkfifo "$fifo"
+mkfifo -m 620 "$fifo"
+: > "$run/decode.lock"
+chgrp osmc "$fifo" "$run/decode.lock" 2>/dev/null
+chmod 660 "$run/decode.lock"
 # shellcheck disable=SC2086
 atmos67 "$@" --aes67-send --aes67-address "$ADDRESS" --aes67-buffer-ms "$BUFFER_MS" \
     --ptp-gmid "$gmid" --ptp-domain "$PTP_DOMAIN" \
     --control "$run/control" --volume "${VOLUME_DB:-0}" --pcm-channel $dsp $streams < "$fifo" &
 sender=$!
+# Held open between decoders, so the sender only sees its input end when this
+# script closes it.
+exec 3> "$fifo"
 
-(
-while :; do
-    state=$(cat "$params" 2>/dev/null)
-    format=$(echo "$state" | sed -n 's/^format: //p')
-    channels=$(echo "$state" | sed -n 's/^channels: //p')
-    rate=$(echo "$state" | sed -n 's/^rate: \([0-9]*\).*/\1/p')
-    # Passthrough arrives as 16-bit stereo or, for TrueHD and DTS-HD, 8
-    # channels. What Kodi plays itself (stereo music, menu sounds) arrives as
-    # stereo PCM in 16-bit, 32-bit or float samples at the source's rate.
-    case "$format:$channels" in
-        S16_LE:2 | S16_LE:8 | S32_LE:2 | FLOAT_LE:2) ;;
-        *)
-            sleep 0.2
-            continue
-            ;;
-    esac
-    arecord -q -D hw:Loopback,1,0 -t raw -f "$format" -c "$channels" -r "$rate" \
-        --period-time=10000 --buffer-time=200000 --process-id-file "$pidfile" \
-        | atmos67 "$@" --input-channels "$channels" --input-rate "$rate" --input-format "$format" --pcm-channel $upmix &
-    while [ "$(cat "$params" 2>/dev/null)" = "$state" ] && kill -0 $! 2>/dev/null; do
-        sleep 0.2
-    done
-    # Stopping the capture ends the decoder with its input.
-    kill "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
-    wait $!
-    rm -f "$pidfile"
-done
-) > "$fifo" &
-producer=$!
-
-# On SIGTERM (systemd, or the grandmaster watcher above): stop the capture
-# loop and the capture, so the decoder ends and with it the sender's input.
-# A sender still running after 5 s (a capture started as the loop was
-# stopped) is ended without withdrawing its streams.
+# On SIGTERM (systemd, or the grandmaster watcher above): end the sender's
+# input. A sender still running after 5 s (a decoder still writing while Kodi
+# plays) is ended without withdrawing its streams.
 # shellcheck disable=SC2329 # called by the trap
 stop() {
     trap - TERM INT
-    kill "$producer" "$watcher" "$permissions" 2>/dev/null
-    kill "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
+    kill "$watcher" "$permissions" 2>/dev/null
+    exec 3>&-
     (sleep 5; kill "$sender" 2>/dev/null) &
     guard=$!
     wait "$sender"
@@ -162,6 +126,5 @@ trap stop TERM INT
 # The sender ends on its own only when it fails; systemd then restarts it all.
 wait "$sender"
 status=$?
-kill "$producer" "$watcher" "$permissions" 2>/dev/null
-kill "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
+kill "$watcher" "$permissions" 2>/dev/null
 exit "$status"
