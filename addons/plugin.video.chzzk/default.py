@@ -9,12 +9,15 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcplugin
+import xbmcvfs
 
 import chzzk
+import tv
 
 ADDON = xbmcaddon.Addon()
 ROOT = f"plugin://{ADDON.getAddonInfo('id')}/"
 HANDLE = int(sys.argv[1])
+PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
 
 
 def text(string_id):
@@ -36,6 +39,19 @@ def folder(label, route, art=None, **query):
     xbmcplugin.addDirectoryItem(HANDLE, url(route, **query), item, isFolder=True)
 
 
+PICKED_IDS = None
+
+
+def tv_menu(channel):
+    """The menu entry that adds the channel to Live TV, or takes it out."""
+    global PICKED_IDS
+    if PICKED_IDS is None:
+        PICKED_IDS = {c["channel_id"] for c in tv.load_picked(PROFILE)}
+    if channel["channel_id"] in PICKED_IDS:
+        return text(32051), f"RunPlugin({url('tv_remove', id=channel['channel_id'])})"
+    return text(32050), f"RunPlugin({url('tv_add', id=channel['channel_id'], name=channel['channel_name'], image=channel['channel_image'])})"
+
+
 def adult_mark(item):
     return f"[19] {item}" if item else item
 
@@ -52,7 +68,8 @@ def add_live(live):
     tag.setPlot(f"{live['channel_name']}\n{live['category']}\n{text(32030) % live['viewers']}")
     tag.setGenres([live["category"]] if live["category"] else [])
     item.setProperty("IsPlayable", "true")
-    item.addContextMenuItems([(text(32031), f"Container.Update({url('channel', id=live['channel_id'])})")])
+    item.addContextMenuItems([(text(32031), f"Container.Update({url('channel', id=live['channel_id'])})"),
+                              tv_menu(live)])
     xbmcplugin.addDirectoryItem(HANDLE, url("play_live", id=live["channel_id"]), item, isFolder=False)
 
 
@@ -64,6 +81,7 @@ def add_channel(channel):
     item.setArt({"thumb": channel["channel_image"], "icon": channel["channel_image"]})
     plot = channel.get("title") or channel.get("description") or ""
     item.getVideoInfoTag().setPlot(plot)
+    item.addContextMenuItems([tv_menu(channel)])
     xbmcplugin.addDirectoryItem(HANDLE, url("channel", id=channel["channel_id"]), item, isFolder=True)
 
 
@@ -156,6 +174,7 @@ def channel(query):
             item = xbmcgui.ListItem(f"[LIVE] {info['channel_name']}")
             item.setArt({"thumb": info["channel_image"], "icon": info["channel_image"]})
             item.setProperty("IsPlayable", "true")
+            item.addContextMenuItems([tv_menu(info)])
             xbmcplugin.addDirectoryItem(HANDLE, url("play_live", id=channel_id), item, isFolder=False)
     videos, more = api.channel_videos(channel_id, page)
     for video in videos:
@@ -193,9 +212,26 @@ def play_video(query):
     play(client().video_stream(query["no"]))
 
 
+def refresh_tv(message_id):
+    tv.refresh(client(), PROFILE, text(32052))
+    xbmcgui.Dialog().notification(ADDON.getAddonInfo("name"), text(message_id))
+    xbmc.executebuiltin("Container.Refresh")
+
+
+def tv_add(query):
+    tv.pick(PROFILE, {"channel_id": query["id"], "channel_name": query.get("name", ""), "channel_image": query.get("image", "")})
+    refresh_tv(32053)
+
+
+def tv_remove(query):
+    tv.unpick(PROFILE, query["id"])
+    refresh_tv(32054)
+
+
 ROUTES = {
     "": root, "popular": popular, "search_lives": search_lives, "search_channels": search_channels,
     "followings": followings, "channel": channel, "play_live": play_live, "play_video": play_video,
+    "tv_add": tv_add, "tv_remove": tv_remove,
 }
 PLAYBACK = {"play_live", "play_video"}
 

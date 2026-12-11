@@ -63,6 +63,26 @@ msgctxt "#32033"
 msgid "Search"
 msgstr "검색"
 
+msgctxt "#32050"
+msgid "Add to Live TV"
+msgstr "실시간 TV에 추가"
+
+msgctxt "#32051"
+msgid "Remove from Live TV"
+msgstr "실시간 TV에서 빼기"
+
+msgctxt "#32052"
+msgid "Off air"
+msgstr "방송 중이 아님"
+
+msgctxt "#32053"
+msgid "Added to Live TV"
+msgstr "실시간 TV에 추가했습니다"
+
+msgctxt "#32054"
+msgid "Removed from Live TV"
+msgstr "실시간 TV에서 뺐습니다"
+
 msgctxt "#32040"
 msgid "The channel is not live"
 msgstr "방송 중이 아닙니다"

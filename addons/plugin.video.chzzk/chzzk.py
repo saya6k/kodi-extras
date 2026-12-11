@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 API = "https://api.chzzk.naver.com/service"
+POLLING = "https://api.chzzk.naver.com/polling"
 VOD_PLAYBACK = "https://apis.naver.com/neonplayer/vodplay/v2/playback"
 USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/130.0 Safari/537.36")
@@ -134,8 +135,9 @@ def following_item(entry):
 
 
 class Chzzk:
-    def __init__(self, nid_aut="", nid_ses="", api=API, vod_playback=VOD_PLAYBACK, timeout=15):
+    def __init__(self, nid_aut="", nid_ses="", api=API, vod_playback=VOD_PLAYBACK, polling=POLLING, timeout=15):
         self.api = api.rstrip("/")
+        self.polling = polling.rstrip("/")
         self.vod_playback = vod_playback.rstrip("/")
         self.timeout = timeout
         self.cookie = f"NID_AUT={nid_aut.strip()}; NID_SES={nid_ses.strip()}" if nid_aut and nid_ses else None
@@ -144,10 +146,10 @@ class Chzzk:
     def logged_in(self):
         return self.cookie is not None
 
-    def get(self, path, **params):
+    def get(self, path, api=None, **params):
         """The `content` of an API answer."""
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-        url = f"{self.api}{path}" + (f"?{query}" if query else "")
+        url = f"{api or self.api}{path}" + (f"?{query}" if query else "")
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         if self.cookie:
             headers["Cookie"] = self.cookie
@@ -192,6 +194,17 @@ class Chzzk:
     def followings(self):
         content = self.get("/v1/channels/followings", page=0, size=505, sortType="FOLLOW")
         return [following_item(entry) for entry in content.get("followingList") or []]
+
+    def live_status(self, channel_id):
+        """Whether the channel is live, and its live's title, category and start
+        (KST, `YYYY-MM-DD HH:MM:SS`): lighter than live-detail, no stream."""
+        content = self.get(f"/v2/channels/{quote(channel_id)}/live-status", api=self.polling) or {}
+        return {
+            "live": content.get("status") == "OPEN",
+            "title": content.get("liveTitle") or "",
+            "category": content.get("liveCategoryValue") or "",
+            "open_date": content.get("openDate") or "",
+        }
 
     def live_stream(self, channel_id):
         content = self.get(f"/v3/channels/{quote(channel_id)}/live-detail")
