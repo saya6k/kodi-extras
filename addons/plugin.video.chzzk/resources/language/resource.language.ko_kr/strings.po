@@ -45,7 +45,7 @@ msgstr "채널 검색"
 
 msgctxt "#32013"
 msgid "Followed channels"
-msgstr "팔로우 채널"
+msgstr "팔로잉 채널"
 
 msgctxt "#32014"
 msgid "Followed categories"
