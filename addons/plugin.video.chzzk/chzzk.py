@@ -111,6 +111,17 @@ def video_item(video):
     }
 
 
+def category_item(category):
+    return {
+        "type": category.get("categoryType", ""),
+        "id": category.get("categoryId", ""),
+        "name": category.get("categoryValue") or "",
+        "poster": category.get("posterImageUrl") or "",
+        "lives": category.get("openLiveCount") or 0,
+        "viewers": category.get("concurrentUserCount") or 0,
+    }
+
+
 def hls_from_playback_json(text):
     """The HLS master playlist in a `...PlaybackJson` string, or None.
 
@@ -215,6 +226,20 @@ class Chzzk:
         content = self.get("/v1/channels/following-lives", sortType="POPULAR")
         return {entry.get("channelId"): live_item(entry.get("liveInfo") or {}, entry.get("channel"))
                 for entry in content.get("followingList") or []}
+
+    def following_categories(self):
+        """The categories the account follows, in the web client's order."""
+        content = self.get("/v1/categories/following") or {}
+        return [category_item(c) for c in content.get("followingList") or []]
+
+    def category_lives(self, category_type, category_id, cursor=None):
+        """A page of the category's lives by viewers, and the cursor of the next (or None)."""
+        cursor = cursor or {}
+        content = self.get(f"/v2/categories/{quote(category_type)}/{quote(category_id)}/lives", size=PAGE_SIZE,
+                           concurrentUserCount=cursor.get("concurrentUserCount"), liveId=cursor.get("liveId"))
+        lives = [live_item(live) for live in content.get("data") or []]
+        # The last page still has a next cursor, to an empty page.
+        return lives, (content.get("page") or {}).get("next") if len(lives) == PAGE_SIZE else None
 
     def live_status(self, channel_id):
         """Whether the channel is live, and its live's title, category, viewers,
