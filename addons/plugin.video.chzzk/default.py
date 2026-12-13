@@ -127,6 +127,7 @@ def root(_query):
     folder(text(32012), "search_channels")
     if client().logged_in:
         folder(text(32013), "followings")
+        folder(text(32014), "categories")
     end("files")
 
 
@@ -176,6 +177,26 @@ def followings(_query):
     for channel in sorted(channels, key=lambda c: not c["live"]):
         add_channel(channel)
     end("files")
+
+
+def categories(_query):
+    for category in client().following_categories():
+        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']})")
+        item.setArt({"thumb": category["poster"], "poster": category["poster"]})
+        item.getVideoInfoTag().setPlot(text(32030) % category["viewers"])
+        xbmcplugin.addDirectoryItem(HANDLE, url("category", type=category["type"], id=category["id"]), item,
+                                    isFolder=True)
+    end("files")
+
+
+def category(query):
+    cursor = json.loads(query["cursor"]) if "cursor" in query else None
+    lives, next_cursor = client().category_lives(query["type"], query["id"], cursor)
+    for live in lives:
+        add_live(live)
+    if next_cursor:
+        next_page("category", type=query["type"], id=query["id"], cursor=json.dumps(next_cursor))
+    end()
 
 
 def channel(query):
@@ -269,7 +290,7 @@ def unfollow(query):
 
 ROUTES = {
     "": root, "popular": popular, "search_lives": search_lives, "search_channels": search_channels,
-    "followings": followings, "channel": channel, "play_live": play_live, "play_video": play_video,
+    "followings": followings, "categories": categories, "category": category, "channel": channel, "play_live": play_live, "play_video": play_video,
     "tv_add": tv_add, "tv_remove": tv_remove, "follow": follow, "unfollow": unfollow,
 }
 PLAYBACK = {"play_live", "play_video"}

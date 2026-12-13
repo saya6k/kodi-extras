@@ -47,6 +47,10 @@ msgctxt "#32013"
 msgid "Followed channels"
 msgstr ""
 
+msgctxt "#32014"
+msgid "Followed categories"
+msgstr ""
+
 msgctxt "#32030"
 msgid "%d watching"
 msgstr ""
