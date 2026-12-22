@@ -228,7 +228,7 @@ class Chzzk:
                 for entry in content.get("followingList") or []}
 
     def following_categories(self):
-        """The categories the account follows, in the web client's order."""
+        """The categories the account follows."""
         content = self.get("/v1/categories/following") or {}
         return [category_item(c) for c in content.get("followingList") or []]
 

@@ -91,6 +91,8 @@ def add_channel(channel):
     label = channel["channel_name"]
     if channel.get("live"):
         label = f"[LIVE] {label}"
+        if channel.get("viewers"):
+            label = f"{label} · {text(32030) % channel['viewers']}"
     item = xbmcgui.ListItem(label)
     item.setArt({"thumb": channel["channel_image"], "icon": channel["channel_image"]})
     plot = channel.get("title") or channel.get("description") or ""
@@ -173,17 +175,16 @@ def search_channels(query):
 
 def followings(_query):
     channels = client().followings()
-    # Live channels first, as the web client lists them.
-    for channel in sorted(channels, key=lambda c: not c["live"]):
+    # The web client's default: the lives by viewers, then the rest in follow order.
+    for channel in sorted(channels, key=lambda c: (not c["live"], -c["viewers"] if c["live"] else 0)):
         add_channel(channel)
     end("files")
 
 
 def categories(_query):
-    for category in client().following_categories():
-        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']})")
+    for category in sorted(client().following_categories(), key=lambda c: -c["viewers"]):
+        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']}) · {text(32030) % category['viewers']}")
         item.setArt({"thumb": category["poster"], "poster": category["poster"]})
-        item.getVideoInfoTag().setPlot(text(32030) % category["viewers"])
         xbmcplugin.addDirectoryItem(HANDLE, url("category", type=category["type"], id=category["id"]), item,
                                     isFolder=True)
     end("files")
