@@ -91,6 +91,8 @@ def add_channel(channel):
     label = channel["channel_name"]
     if channel.get("live"):
         label = f"[LIVE] {label}"
+        if channel.get("title"):
+            label = f"{label} - {channel['title']}"
         if channel.get("viewers"):
             label = f"{label} · {text(32030) % channel['viewers']}"
     item = xbmcgui.ListItem(label)

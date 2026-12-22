@@ -755,7 +755,7 @@ class PluginTest(ApiCase):
     def test_followed_channels_list_the_lives_by_viewers_with_the_count(self):
         kodi = self.run_plugin("followings", settings={"nid_aut": "a", "nid_ses": "b"})
         self.assertEqual([item.label for _, item, _ in kodi.items],
-                         ["[LIVE] Popular · #32030 1200", "[LIVE] Streamer · #32030 9", "Off"])
+                         ["[LIVE] Popular - Busy · #32030 1200", "[LIVE] Streamer - Playing · #32030 9", "Off"])
 
     def test_popular_links_from_a_nested_folder(self):
         kodi = self.run_plugin("popular")
