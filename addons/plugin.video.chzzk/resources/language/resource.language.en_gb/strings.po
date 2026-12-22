@@ -52,7 +52,7 @@ msgid "Followed categories"
 msgstr ""
 
 msgctxt "#32030"
-msgid "%d watching"
+msgid "%s watching"
 msgstr ""
 
 msgctxt "#32031"
