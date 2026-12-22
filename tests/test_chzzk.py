@@ -738,11 +738,11 @@ class PluginTest(ApiCase):
     def test_followed_categories_open_their_lives_by_page(self):
         kodi = self.run_plugin("categories", settings={"nid_aut": "a", "nid_ses": "b"})
         # By viewers, as the web client's default.
-        self.assertEqual(kodi.items[0][1].label, "talk (900) · #32030 30000")
+        self.assertEqual(kodi.items[0][1].label, "talk (900) · #32030 30.0K")
         (category_url, item, is_folder) = kodi.items[1]
         self.assertEqual((category_url, item.label, is_folder),
                          ("plugin://plugin.video.chzzk/category?type=GAME&id=League_of_Legends",
-                          "리그 오브 레전드 (187) · #32030 2449", True))
+                          "리그 오브 레전드 (187) · #32030 2.4K", True))
         kodi = self.run_plugin("category", "?type=GAME&id=League_of_Legends")
         urls = [url for url, _, _ in kodi.items]
         self.assertEqual(urls[0], "plugin://plugin.video.chzzk/play_live?id=c1")

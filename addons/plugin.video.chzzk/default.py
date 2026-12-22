@@ -66,6 +66,11 @@ def tv_menu(channel):
     return text(32050), f"RunPlugin({url('tv_add', id=channel['channel_id'], name=channel['channel_name'], image=channel['channel_image'])})"
 
 
+def short_count(count):
+    """A count as the web client shows a category's viewers: 2449 is 2.4K."""
+    return f"{count / 1000:.1f}K" if count >= 1000 else str(count)
+
+
 def adult_mark(item):
     return f"[19] {item}" if item else item
 
@@ -185,7 +190,7 @@ def followings(_query):
 
 def categories(_query):
     for category in sorted(client().following_categories(), key=lambda c: -c["viewers"]):
-        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']}) · {text(32030) % category['viewers']}")
+        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']}) · {text(32030) % short_count(category['viewers'])}")
         item.setArt({"thumb": category["poster"], "poster": category["poster"]})
         xbmcplugin.addDirectoryItem(HANDLE, url("category", type=category["type"], id=category["id"]), item,
                                     isFolder=True)

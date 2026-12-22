@@ -52,8 +52,8 @@ msgid "Followed categories"
 msgstr "팔로잉 카테고리"
 
 msgctxt "#32030"
-msgid "%d watching"
-msgstr "%d명 시청 중"
+msgid "%s watching"
+msgstr "%s명 시청 중"
 
 msgctxt "#32031"
 msgid "Go to the channel"
