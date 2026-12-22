@@ -76,6 +76,8 @@ ANSWERS = {
             {"categoryType": "GAME", "categoryId": "League_of_Legends", "categoryValue": "리그 오브 레전드",
              "posterImageUrl": "https://img/lol.jpg", "openLiveCount": 187, "concurrentUserCount": 2449,
              "followerCount": 45594, "newCategory": False, "dropsCampaignNos": []},
+            {"categoryType": "ETC", "categoryId": "talk", "categoryValue": "talk", "posterImageUrl": "",
+             "openLiveCount": 900, "concurrentUserCount": 30000},
         ]}) if FakeApi.cookie else (401, {"code": 401, "message": "권한이 없습니다.", "content": None})),
     "/service/v2/categories/GAME/League_of_Legends/lives": lambda q: ok({
         "size": 20, "page": {"next": {"concurrentUserCount": 146, "liveId": 9}, "prev": None},
@@ -88,6 +90,8 @@ ANSWERS = {
              "streamer": {"openLive": False}, "liveInfo": {}},
             {"channelId": "c1", "channel": {"channelName": "Streamer", "channelImageUrl": ""},
              "streamer": {"openLive": True}, "liveInfo": {"liveTitle": "Playing", "concurrentUserCount": 9}},
+            {"channelId": "c3", "channel": {"channelName": "Popular", "channelImageUrl": ""},
+             "streamer": {"openLive": True}, "liveInfo": {"liveTitle": "Busy", "concurrentUserCount": 1200}},
         ]}) if FakeApi.cookie else (401, {"code": 401, "message": "권한이 없습니다.", "content": None})),
 }
 
@@ -234,7 +238,7 @@ class ClientTest(ApiCase):
         self.assertEqual(str(raised.exception), "권한이 없습니다.")
         channels = self.client(" aut ", "ses").followings()
         self.assertEqual(FakeApi.requests[-1][2]["Cookie"], "NID_AUT=aut; NID_SES=ses")
-        self.assertEqual([(c["channel_id"], c["live"]) for c in channels], [("c2", False), ("c1", True)])
+        self.assertEqual([(c["channel_id"], c["live"]) for c in channels], [("c2", False), ("c1", True), ("c3", True)])
         self.assertEqual(channels[1]["title"], "Playing")
 
     def test_followed_categories_and_their_lives(self):
@@ -242,7 +246,9 @@ class ClientTest(ApiCase):
             self.client().following_categories()
         categories = self.client("a", "b").following_categories()
         self.assertEqual(categories, [{"type": "GAME", "id": "League_of_Legends", "name": "리그 오브 레전드",
-                                       "poster": "https://img/lol.jpg", "lives": 187, "viewers": 2449}])
+                                       "poster": "https://img/lol.jpg", "lives": 187, "viewers": 2449},
+                                      {"type": "ETC", "id": "talk", "name": "talk", "poster": "", "lives": 900,
+                                       "viewers": 30000}])
         lives, cursor = self.client().category_lives("GAME", "League_of_Legends")
         self.assertEqual((lives[0]["channel_id"], cursor), ("c1", {"concurrentUserCount": 146, "liveId": 9}))
         # A short page is the last, whatever cursor comes with it.
@@ -731,10 +737,12 @@ class PluginTest(ApiCase):
 
     def test_followed_categories_open_their_lives_by_page(self):
         kodi = self.run_plugin("categories", settings={"nid_aut": "a", "nid_ses": "b"})
-        [(category_url, item, is_folder)] = kodi.items
+        # By viewers, as the web client's default.
+        self.assertEqual(kodi.items[0][1].label, "talk (900) · #32030 30000")
+        (category_url, item, is_folder) = kodi.items[1]
         self.assertEqual((category_url, item.label, is_folder),
                          ("plugin://plugin.video.chzzk/category?type=GAME&id=League_of_Legends",
-                          "리그 오브 레전드 (187)", True))
+                          "리그 오브 레전드 (187) · #32030 2449", True))
         kodi = self.run_plugin("category", "?type=GAME&id=League_of_Legends")
         urls = [url for url, _, _ in kodi.items]
         self.assertEqual(urls[0], "plugin://plugin.video.chzzk/play_live?id=c1")
@@ -743,6 +751,11 @@ class PluginTest(ApiCase):
         kodi = self.run_plugin("category", "?" + page.query)
         self.assertEqual(FakeApi.requests[-1][1]["liveId"], "9")
         self.assertEqual([url for url, _, _ in kodi.items], ["plugin://plugin.video.chzzk/play_live?id=c1"])
+
+    def test_followed_channels_list_the_lives_by_viewers_with_the_count(self):
+        kodi = self.run_plugin("followings", settings={"nid_aut": "a", "nid_ses": "b"})
+        self.assertEqual([item.label for _, item, _ in kodi.items],
+                         ["[LIVE] Popular - Busy · #32030 1200", "[LIVE] Streamer - Playing · #32030 9", "Off"])
 
     def test_popular_links_from_a_nested_folder(self):
         kodi = self.run_plugin("popular")
@@ -829,7 +842,7 @@ class PluginTest(ApiCase):
         kodi = self.run_plugin("follow", "?id=c1", settings=cookies)
         self.assertEqual(kodi.notifications, ["#32057"])
         with open(os.path.join(self.profile, "channels.m3u"), encoding="utf-8") as f:
-            self.assertEqual(f.read().count("play_live"), 2)  # The fake followings.
+            self.assertEqual(f.read().count("play_live"), 3)  # The fake followings.
 
 if __name__ == "__main__":
     unittest.main()
