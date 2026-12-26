@@ -1,5 +1,6 @@
 """Keeps the Live TV playlist and guide (tv.py) current while Kodi runs, and
-shows the chat over a playing live (overlay.py)."""
+shows the chat over a playing live (overlay.py) and serves the live playlists
+to the player (hls.py)."""
 
 import xbmc
 import xbmcaddon
@@ -7,6 +8,7 @@ import xbmcgui
 import xbmcvfs
 
 import chzzk
+import hls
 import overlay
 import tv
 
@@ -16,6 +18,8 @@ INTERVAL = 300
 
 # Set by the plugin's play_live to the channel it is about to play.
 CHAT_PROPERTY = "plugin.video.chzzk.chat"
+# Where the plugin finds the playlist server: what to put before a quoted URL.
+HLS_PROPERTY = "plugin.video.chzzk.hls"
 
 
 def client():
@@ -99,6 +103,9 @@ def update():
 
 
 def main():
+    server = hls.Server()
+    server.start()
+    xbmcgui.Window(10000).setProperty(HLS_PROPERTY, server.prefix)
     player = Player()
     monitor = Monitor(player)
     while True:
@@ -106,6 +113,8 @@ def main():
         if monitor.waitForAbort(INTERVAL):
             break
     player.end()
+    xbmcgui.Window(10000).clearProperty(HLS_PROPERTY)
+    server.stop()
 
 
 if __name__ == "__main__":
