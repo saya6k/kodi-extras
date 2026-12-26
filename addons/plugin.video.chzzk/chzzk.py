@@ -11,6 +11,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree
 
 API = "https://api.chzzk.naver.com/service"
 POLLING = "https://api.chzzk.naver.com/polling"
@@ -23,6 +24,8 @@ THUMBNAIL_SIZE = "720"
 
 HLS = "application/vnd.apple.mpegurl"
 DASH = "application/dash+xml"
+# NAVER's own attributes in the MPD.
+NVOD = "{urn:naver:vod:2020}"
 
 
 class ChzzkError(Exception):
@@ -46,26 +49,22 @@ class AdultOnly(ChzzkError):
 
 
 class Stream:
-    def __init__(self, url, mime, headers=None, info=None):
+    """An HLS playlist to play."""
+
+    def __init__(self, url, token="", info=None):
         self.url = url
-        self.mime = mime
-        # Headers the manifest request needs (Kodi's `url|Header=value`).
-        self.headers = headers or {}
+        # The signed query a video's HLS needs on every playlist and segment, which
+        # its playlists leave out of their links. Empty for a live recording.
+        self.token = token
         # What plays, for Kodi to show (and tell remotes such as Home Assistant):
         # {title, channel_name, channel_image, thumbnail, category}.
         self.info = info or {}
-
-    def kodi_path(self):
-        """The URL with the headers in Kodi's `url|Name=value&...` form."""
-        if not self.headers:
-            return self.url
-        return self.url + "|" + urllib.parse.urlencode(self.headers, quote_via=urllib.parse.quote)
 
     def __eq__(self, other):
         return vars(self) == vars(other)
 
     def __repr__(self):
-        return f"Stream({self.url!r}, {self.mime!r}, {self.headers!r}, {self.info!r})"
+        return f"Stream({self.url!r}, {self.token!r}, {self.info!r})"
 
 
 def thumbnail(url):
@@ -99,12 +98,24 @@ def channel_item(channel):
     }
 
 
+def watched_percent(watched, duration):
+    """How much of a video the account watched, as the web client's bar shows it."""
+    if not watched or not duration:
+        return 0
+    if duration <= watched or (watched / duration > 0.9 if duration < 100 else duration - watched <= 10):
+        return 100
+    return round(watched / duration * 100)
+
+
 def video_item(video):
     return {
         "video_no": video.get("videoNo"),
         "title": video.get("videoTitle") or "",
         "thumbnail": video.get("thumbnailImageUrl") or "",
         "duration": video.get("duration") or 0,
+        # Seconds; null without the cookies, or never watched.
+        "watched": video.get("watchTimeline") or 0,
+        "percent": watched_percent(video.get("watchTimeline"), video.get("duration")),
         "date": (video.get("publishDate") or "")[:10],
         "category": video.get("videoCategoryValue") or "",
         "adult": bool(video.get("adult")),
@@ -131,6 +142,17 @@ def hls_from_playback_json(text):
     media = json.loads(text).get("media") or []
     paths = {m.get("mediaId"): m.get("path") for m in media if m.get("protocol") == "HLS" and m.get("path")}
     return paths.get("HLS") or paths.get("LLHLS") or next(iter(paths.values()), None)
+
+
+def hls_from_mpd(text):
+    """The HLS master playlist that a video's MPD names, or None.
+
+    The MPD's first choice, one plain MP4 per quality, is not playable as DASH:
+    it has no segment index, and inputstream.adaptive needs one."""
+    for adaptation in xml.etree.ElementTree.fromstring(text).iter("{urn:mpeg:dash:schema:mpd:2011}AdaptationSet"):
+        if adaptation.get(NVOD + "m3u"):
+            return adaptation.get(NVOD + "m3u")
+    return None
 
 
 def following_item(entry):
@@ -268,10 +290,24 @@ class Chzzk:
             raise NotLive()
         url = hls_from_playback_json(content.get("livePlaybackJson"))
         if url:
-            return Stream(url, HLS, info=live_item(content))
+            return Stream(url, info=live_item(content))
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")
+
+    def video_hls(self, video_id, key):
+        url = f"{self.vod_playback}/{quote(video_id)}?" + urllib.parse.urlencode({"key": key})
+        # The playback API answers JSON unless the manifest is asked for.
+        request = urllib.request.Request(url, headers={"Accept": DASH, "User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return hls_from_mpd(response.read())
+        except urllib.error.HTTPError as error:
+            raise ChzzkError(error.code, error.reason)
+        except (urllib.error.URLError, OSError) as error:
+            raise ChzzkError(None, str(getattr(error, "reason", error)))
+        except xml.etree.ElementTree.ParseError:
+            raise ChzzkError(None, "not an MPD")
 
     def video_stream(self, video_no):
         content = self.get(f"/v3/videos/{int(video_no)}") or {}
@@ -281,11 +317,11 @@ class Chzzk:
         # A recent broadcast's replay plays from the live recording.
         url = hls_from_playback_json(content.get("liveRewindPlaybackJson"))
         if url:
-            return Stream(url, HLS, info=info)
+            return Stream(url, info=info)
         if content.get("videoId") and content.get("inKey"):
-            # The playback API answers JSON unless the manifest is asked for.
-            url = f"{self.vod_playback}/{quote(content['videoId'])}?" + urllib.parse.urlencode({"key": content["inKey"]})
-            return Stream(url, DASH, {"Accept": DASH, "User-Agent": USER_AGENT}, info)
+            url = self.video_hls(content["videoId"], content["inKey"])
+            if url:
+                return Stream(url, urllib.parse.urlparse(url).query, info)
         if content.get("adult"):
             raise AdultOnly()
         raise ChzzkError(None, "no stream")
