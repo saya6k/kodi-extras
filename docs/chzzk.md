@@ -57,6 +57,8 @@ NID 쿠키를 넣었으면 채널의 동영상 목록에 계정의 시청 기록
 
 치지직 라이브의 HLS는 한 fMP4 세그먼트에 영상과 소리가 함께 들어 있습니다. Vero V(Kodi 21)에서 `inputstream.adaptive`는 영상만 나오고 소리가 나지 않았고, Kodi 기본 재생기(FFmpeg 6.0)는 라이브를 재생 목록 하나만큼(15~20초) 재생하고 끝냈습니다. `inputstream.ffmpegdirect`에 실시간 스트림이라고 알려 주면 둘 다 정상입니다.
 
+라이브 세그먼트의 확장자는 `.m4v`인데, FFmpeg 7.1.1부터는 HLS의 MP4 세그먼트에 이 확장자를 받지 않아 재생이 바로 실패합니다(Raspberry Pi OS·Debian trixie의 Kodi 등). 그래서 애드온의 서비스가 `127.0.0.1`에서 재생 목록만 중계하며 세그먼트 주소 끝에 `ext=.m4s`를 붙입니다(`hls.py`). 세그먼트는 플레이어가 치지직에서 직접 받습니다.
+
 - **라이브**: 채널의 live-detail에 있는 HLS 재생 목록을 씁니다. 저지연 HLS(LLHLS)도 있지만, Kodi에서 더 안정적인 일반 HLS를 먼저 고릅니다.
 - **동영상**: 지난 방송 다시보기에 라이브 녹화본(HLS)이 있으면 그것을 씁니다. 없으면 플러그인이 NAVER 동영상 재생 API의 MPD를 받아(`Accept: application/dash+xml`을 보내야 줌) 그 안에 적힌 HLS 주소(`nvod:m3u`)를 재생합니다. MPD를 그대로 재생하지 않는 것은 첫 번째 화질 묶음이 세그먼트 색인이 없는 통짜 MP4라서 `inputstream.adaptive`가 열지 못하기 때문입니다(`No MOOV atom in stream`). 이 HLS는 화질별 재생 목록과 세그먼트마다 주소에 서명(`_lsu_sa_`)이 있어야 하는데 재생 목록의 링크에는 빠져 있어서, `manifest_params`와 `stream_params` 속성으로 붙입니다.
 
@@ -82,7 +84,7 @@ NID 쿠키를 넣었으면 채널의 동영상 목록에 계정의 시청 기록
 python3 -m unittest tests/test_chzzk.py
 ```
 
-치지직 API와 같은 형식으로 답하는 가짜 서버로 시험합니다. API 클라이언트(목록, 검색, 페이지, 재생 주소 고르기, 방송 상태, 채팅 토큰, 쿠키, 오류), 채팅의 `chat.py`(가짜 WebSocket 채팅 서버로 접속, 핑, 조각난 프레임, 닫기), 말풍선 배치의 `bubbles.py`(시험용으로 만든 작은 TrueType 글꼴로 글자 폭, 줄 나누기, 쌓기), 실시간 TV의 `tv.py`(고른 채널, M3U, XMLTV, 팔로우 채널과 합치기, 만료된 쿠키), Kodi 쪽 `default.py`(폴더 URL, 재생 속성, 실시간 TV 메뉴, 오류 알림)가 대상입니다. Kodi 모듈은 가짜로 바꿔 끼웁니다.
+치지직 API와 같은 형식으로 답하는 가짜 서버로 시험합니다. API 클라이언트(목록, 검색, 페이지, 재생 주소 고르기, 방송 상태, 채팅 토큰, 쿠키, 오류), 라이브 재생 목록을 고치는 `hls.py`, 채팅의 `chat.py`(가짜 WebSocket 채팅 서버로 접속, 핑, 조각난 프레임, 닫기), 말풍선 배치의 `bubbles.py`(시험용으로 만든 작은 TrueType 글꼴로 글자 폭, 줄 나누기, 쌓기), 실시간 TV의 `tv.py`(고른 채널, M3U, XMLTV, 팔로우 채널과 합치기, 만료된 쿠키), Kodi 쪽 `default.py`(폴더 URL, 재생 속성, 실시간 TV 메뉴, 오류 알림)가 대상입니다. Kodi 모듈은 가짜로 바꿔 끼웁니다.
 
 ## 확인한 것과 확인하지 못한 것
 

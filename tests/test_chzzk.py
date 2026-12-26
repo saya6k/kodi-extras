@@ -13,7 +13,9 @@ import tempfile
 import threading
 import types
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 import xml.dom.minidom
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -23,6 +25,7 @@ sys.path.insert(0, PLUGIN)
 import bubbles  # noqa: E402
 import chat  # noqa: E402
 import chzzk  # noqa: E402
+import hls  # noqa: E402
 import tv  # noqa: E402
 
 CHANNEL = {"channelId": "c1", "channelName": "Streamer", "channelImageUrl": "https://img/c1.png",
@@ -636,16 +639,55 @@ class BubblesTest(unittest.TestCase):
         self.assertEqual(len(bubbles.stack(messages, self.font, None, width, 1000 - 50, 1000)), 1)
 
 
+class HlsTest(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.hls = hls.Server()
+        self.hls.start()
+        self.addCleanup(self.hls.stop)
+        self.base = self.api_url.replace("/service", "/hls/")
+        answers = {
+            "/hls/master.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nsub/chunk.m3u8?t=1\n",
+            "/hls/sub/chunk.m3u8": '#EXTM3U\n#EXT-X-MAP:URI="init.m4s"\n#EXTINF:2.0,\na.m4v\n#EXTINF:2.0,\nb.m4v?t=1\n',
+        }
+        for path, body in answers.items():
+            ANSWERS[path] = lambda query, body=body: (200, body)
+            self.addCleanup(ANSWERS.pop, path)
+
+    def get(self, url):
+        with urllib.request.urlopen(url, timeout=5) as response:
+            self.assertEqual(response.headers["Content-Type"], chzzk.HLS)
+            return response.read().decode().splitlines()
+
+    def test_playlists_pass_through_and_segments_do_not(self):
+        variant = self.get(self.hls.proxied(self.base + "master.m3u8"))[-1]
+        self.assertEqual(variant, self.hls.proxied(self.base + "sub/chunk.m3u8?t=1"))
+        lines = self.get(variant)
+        self.assertEqual(lines[1], f'#EXT-X-MAP:URI="{self.base}sub/init.m4s"')
+        # What FFmpeg takes for the extension is after the last dot.
+        self.assertEqual([lines[3], lines[5]], [self.base + "sub/a.m4v?ext=.m4s", self.base + "sub/b.m4v?t=1&ext=.m4s"])
+
+    def test_errors_and_foreign_requests(self):
+        cases = {self.hls.proxied(self.base + "gone.m3u8"): 404,
+                 self.hls.proxied("file:///etc/passwd"): 404,
+                 f"http://127.0.0.1:{self.hls.server_port}/live.m3u8?url={self.base}master.m3u8": 404,
+                 self.hls.proxied("http://127.0.0.1:1/x.m3u8"): 502}
+        for url, status in cases.items():
+            with self.subTest(url), self.assertRaises(urllib.error.HTTPError) as caught:
+                self.get(url)
+            self.assertEqual(caught.exception.code, status)
+
+
 class FakeKodi:
     """Just enough of xbmc, xbmcaddon, xbmcgui and xbmcplugin for default.py."""
 
-    def __init__(self, settings, profile):
+    def __init__(self, settings, profile, home=None):
         self.items = []
         self.builtins = []
         self.resolved = None
         self.ended = None
         self.notifications = []
-        self.home = {}
+        self.home = dict(home or {})
         kodi = self
 
         class Window:
@@ -654,6 +696,9 @@ class FakeKodi:
 
             def setProperty(self, key, value):
                 kodi.home[key] = value
+
+            def getProperty(self, key):
+                return kodi.home.get(key, "")
 
         class Tag:
             def __init__(self):
@@ -728,8 +773,8 @@ class PluginTest(ApiCase):
         super().setUp()
         self.profile = tempfile.mkdtemp()
 
-    def run_plugin(self, path, query="", settings=None):
-        kodi = FakeKodi(settings or {}, self.profile)
+    def run_plugin(self, path, query="", settings=None, home=None):
+        kodi = FakeKodi(settings or {}, self.profile, home)
         saved_modules = {name: sys.modules.get(name) for name in kodi.modules}
         saved_argv = sys.argv
         real_client = chzzk.Chzzk
@@ -844,6 +889,10 @@ class PluginTest(ApiCase):
         self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
                                       "inputstream.ffmpegdirect.manifest_type": "hls",
                                       "inputstream.ffmpegdirect.is_realtime_stream": "true"})
+
+    def test_live_through_the_playlist_server_when_it_runs(self):
+        kodi = self.run_plugin("play_live", "?id=c1", home={"plugin.video.chzzk.hls": "http://127.0.0.1:1/t/live.m3u8?url="})
+        self.assertEqual(kodi.resolved[1].path, "http://127.0.0.1:1/t/live.m3u8?url=https%3A%2F%2Flive%2Fhls.m3u8")
 
     def test_failed_playback_tells_kodi_and_the_user(self):
         kodi = self.run_plugin("play_live", "?id=off")

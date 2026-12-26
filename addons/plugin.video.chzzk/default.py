@@ -19,6 +19,7 @@ ROOT = f"plugin://{ADDON.getAddonInfo('id')}/"
 HANDLE = int(sys.argv[1])
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
 CHAT_PROPERTY = "plugin.video.chzzk.chat"
+HLS_PROPERTY = "plugin.video.chzzk.hls"
 WATCHED_COLOR = "FF00FFA3"  # CHZZK's green
 
 
@@ -250,7 +251,12 @@ def play(stream, live=False):
     # (Player.GetItem leaves out the info tag of a plugin's item): the label
     # names the streamer too, as the lists do. Without it they show "play_live".
     label = f"{info['channel_name']} - {info['title']}" if info["channel_name"] else info["title"]
-    item = xbmcgui.ListItem(label, path=stream.url)
+    path = stream.url
+    if not stream.token:
+        # Through the service's playlist server (hls.py), when it runs.
+        prefix = xbmcgui.Window(10000).getProperty(HLS_PROPERTY)
+        path = prefix + urllib.parse.quote(path, safe="") if prefix else path
+    item = xbmcgui.ListItem(label, path=path)
     item.setArt({"thumb": info["thumbnail"] or info["channel_image"], "icon": info["channel_image"],
                  "fanart": info["thumbnail"]})
     tag = item.getVideoInfoTag()
