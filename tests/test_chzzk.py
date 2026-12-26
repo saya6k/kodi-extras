@@ -40,7 +40,17 @@ def ok(content):
     return 200, {"code": 200, "message": None, "content": content}
 
 
+# As the real MPD: plain MP4s first, then the HLS with its signed query.
+MPD = """<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:nvod="urn:naver:vod:2020"><Period>
+<AdaptationSet mimeType="video/mp4"><Representation id="a"><BaseURL>https://vod/a.mp4</BaseURL></Representation></AdaptationSet>
+%s</Period></MPD>"""
+MPD_HLS = """<AdaptationSet mimeType="video/mp2t" nvod:m3u="https://vod/hls/master.m3u8?_lsu_sa_=T0&amp;b=1">
+<Representation id="b" nvod:m3u="https://vod/hls/b.m3u8?_lsu_sa_=T0"/></AdaptationSet>"""
+
 ANSWERS = {
+    "/playback/ABC": lambda q: (200, MPD % MPD_HLS),
+    "/playback/NOHLS": lambda q: (200, MPD % ""),
     "/service/v1/lives": lambda q: ok({"size": 20, "page": {"next": {"concurrentUserCount": 100, "liveId": 8}},
                                        "data": [LIVE]}),
     "/service/v1/search/lives": lambda q: ok({"page": {"next": {"offset": 20}},
@@ -50,7 +60,9 @@ ANSWERS = {
     "/service/v1/channels/c1": lambda q: ok(dict(CHANNEL, openLive=True, channelDescription="hi")),
     "/service/v1/channels/c1/videos": lambda q: ok({"page": int(q["page"]), "totalPages": 2, "data": [
         {"videoNo": 99, "videoTitle": "Replay", "thumbnailImageUrl": "https://img/v.jpg", "duration": 3600,
-         "publishDate": "2026-11-25 01:59:28", "videoCategoryValue": "Game", "adult": False}]}),
+         "publishDate": "2026-11-25 01:59:28", "videoCategoryValue": "Game", "adult": False, "watchTimeline": None},
+        {"videoNo": 98, "videoTitle": "0123456789", "duration": 3600, "watchTimeline": 1500},
+        {"videoNo": 97, "videoTitle": "Seen", "duration": 3600, "watchTimeline": 3595}]}),
     "/service/v3/channels/c1/live-detail": lambda q: ok(dict(LIVE, status="OPEN", livePlaybackJson=PLAYBACK)),
     "/service/v3/channels/off/live-detail": lambda q: ok(dict(LIVE, status="CLOSE", livePlaybackJson=None)),
     "/service/v3/channels/adult/live-detail": lambda q: ok(dict(LIVE, status="OPEN", adult=True,
@@ -60,6 +72,8 @@ ANSWERS = {
                                            "thumbnailImageUrl": "https://img/v.jpg", "channel": CHANNEL}),
     "/service/v3/videos/100": lambda q: ok({"videoNo": 100, "videoId": "DEF", "inKey": "K2",
                                             "liveRewindPlaybackJson": PLAYBACK}),
+    "/service/v3/videos/102": lambda q: ok({"videoNo": 102, "videoId": "NOHLS", "inKey": "K3"}),
+    "/service/v3/videos/103": lambda q: ok({"videoNo": 103, "videoId": "GONE", "inKey": "K4"}),
     "/service/v3/videos/101": lambda q: ok({"videoNo": 101, "videoId": None, "inKey": None, "adult": True}),
     "/polling/v2/channels/c1/live-status": lambda q: ok({"status": "OPEN", "liveTitle": "Playing",
                                                          "liveCategoryValue": "Game", "chatChannelId": "N1abcd",
@@ -107,7 +121,7 @@ class FakeApi(BaseHTTPRequestHandler):
         FakeApi.cookie = self.headers.get("Cookie")
         key = parsed.path if self.command == "GET" else f"{self.command} {parsed.path}"
         status, body = ANSWERS.get(key, lambda q: (404, {"code": 404, "message": "없음"}))(query)
-        data = json.dumps(body).encode("utf-8")
+        data = (body if isinstance(body, str) else json.dumps(body)).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -127,6 +141,7 @@ class ApiCase(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.api_url = f"http://127.0.0.1:{self.server.server_address[1]}/service"
         self.polling_url = f"http://127.0.0.1:{self.server.server_address[1]}/polling"
+        self.vod_url = f"http://127.0.0.1:{self.server.server_address[1]}/playback"
         self.chat_url = f"http://127.0.0.1:{self.server.server_address[1]}/nng_main"
 
     def tearDown(self):
@@ -134,7 +149,7 @@ class ApiCase(unittest.TestCase):
         self.server.server_close()
 
     def client(self, nid_aut="", nid_ses=""):
-        return chzzk.Chzzk(nid_aut, nid_ses, api=self.api_url, vod_playback="https://vod/playback",
+        return chzzk.Chzzk(nid_aut, nid_ses, api=self.api_url, vod_playback=self.vod_url,
                            polling=self.polling_url, chat_api=self.chat_url, timeout=5)
 
 
@@ -164,7 +179,7 @@ class ClientTest(ApiCase):
 
     def test_live_stream_prefers_plain_hls(self):
         stream = self.client().live_stream("c1")
-        self.assertEqual((stream.url, stream.mime, stream.headers), ("https://live/hls.m3u8", chzzk.HLS, {}))
+        self.assertEqual((stream.url, stream.token), ("https://live/hls.m3u8", ""))
 
     def test_streams_say_what_plays(self):
         live = self.client().live_stream("c1").info
@@ -198,18 +213,31 @@ class ClientTest(ApiCase):
         with self.assertRaises(chzzk.AdultOnly):
             self.client().video_stream(101)
 
-    def test_video_plays_the_dash_manifest_with_its_accept_header(self):
-        stream = self.client().video_stream(99)
-        self.assertEqual(stream.url, "https://vod/playback/ABC?key=K%2F1")
-        self.assertEqual(stream.mime, chzzk.DASH)
-        path, _, headers = stream.kodi_path().partition("|")
-        headers = dict(urllib.parse.parse_qsl(headers))
-        self.assertEqual(headers["Accept"], "application/dash+xml")
-        self.assertNotIn("+", stream.kodi_path().partition("|")[2])
+    def test_video_plays_the_hls_of_its_mpd(self):
+        stream = self.client("a", "b").video_stream(99)
+        self.assertEqual((stream.url, stream.token),
+                         ("https://vod/hls/master.m3u8?_lsu_sa_=T0&b=1", "_lsu_sa_=T0&b=1"))
+        path, query, headers, _ = FakeApi.requests[-1]
+        self.assertEqual((path, query, headers["Accept"]), ("/playback/ABC", {"key": "K/1"}, "application/dash+xml"))
+        # The cookies go only to the CHZZK API.
+        self.assertNotIn("Cookie", headers)
+
+    def test_video_without_hls_or_playback(self):
+        with self.assertRaisesRegex(chzzk.ChzzkError, "no stream"):
+            self.client().video_stream(102)
+        with self.assertRaises(chzzk.ChzzkError) as caught:
+            self.client().video_stream(103)
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_watched_percent_as_the_web_client(self):
+        for watched, duration, percent in ((None, 3600, 0), (0, 3600, 0), (5, 0, 0), (2, 44027, 0), (1500, 3600, 42),
+                                           (3589, 3600, 100), (3590, 3600, 100), (3400, 3600, 94), (4000, 3600, 100),
+                                           (89, 99, 90), (90, 99, 100)):
+            self.assertEqual(chzzk.watched_percent(watched, duration), percent, (watched, duration))
 
     def test_replay_plays_the_live_recording(self):
         stream = self.client().video_stream(100)
-        self.assertEqual((stream.url, stream.mime), ("https://live/hls.m3u8", chzzk.HLS))
+        self.assertEqual((stream.url, stream.token), ("https://live/hls.m3u8", ""))
 
     def test_no_cookie_without_both(self):
         self.assertFalse(self.client("a", "").logged_in)
@@ -709,7 +737,7 @@ class PluginTest(ApiCase):
         sys.argv = [f"plugin://plugin.video.chzzk/{path}", "1", query]
         # default.py makes its client from the cookies alone; point it at the fake API.
         chzzk.Chzzk = lambda nid_aut, nid_ses: real_client(nid_aut, nid_ses, api=self.api_url,
-                                                           vod_playback="https://vod/playback",
+                                                           vod_playback=self.vod_url,
                                                            polling=self.polling_url, timeout=5)
         try:
             # By path: other add-ons on sys.path have a default.py too.
@@ -782,14 +810,25 @@ class PluginTest(ApiCase):
         self.assertIn("plugin://plugin.video.chzzk/search_lives?keyword=%EA%B2%80%EC%83%89%EC%96%B4&offset=20",
                       [url for url, _, _ in kodi.items])
 
+    def test_channel_shows_how_much_of_each_video_was_watched(self):
+        items = {url.rpartition("=")[2]: item for url, item, _ in self.run_plugin("channel", "?id=c1").items}
+        self.assertEqual(items["99"].label, "Replay")
+        self.assertNotIn("setResumePoint", items["99"].tag.info)
+        self.assertEqual(items["98"].label, "[42%] [COLOR FF00FFA3]0123[/COLOR]456789")
+        self.assertEqual(items["98"].tag.info["setResumePoint"], (1500, 3600))
+        self.assertEqual(items["97"].label, "[100%] [COLOR FF00FFA3]Seen[/COLOR]")
+        self.assertEqual(items["97"].tag.info["setPlaycount"], 1)
+        self.assertNotIn("setResumePoint", items["97"].tag.info)
+
     def test_play_video_through_inputstream_adaptive(self):
         succeeded, item = self.run_plugin("play_video", "?no=99").resolved
-        self.assertTrue(succeeded)
-        self.assertTrue(item.path.startswith("https://vod/playback/ABC?key=K%2F1|Accept="))
-        self.assertEqual(item.mime, chzzk.DASH)
+        self.assertEqual((succeeded, item.path), (True, "https://vod/hls/master.m3u8?_lsu_sa_=T0&b=1"))
+        self.assertEqual(item.mime, chzzk.HLS)
         self.assertEqual(item.props["inputstream"], "inputstream.adaptive")
-        self.assertEqual(item.props["inputstream.adaptive.manifest_type"], "mpd")
-        self.assertIn("Accept=application%2Fdash%2Bxml", item.props["inputstream.adaptive.manifest_headers"])
+        self.assertEqual(item.props["inputstream.adaptive.manifest_type"], "hls")
+        # The playlists' links leave the signed query out.
+        self.assertEqual(item.props["inputstream.adaptive.manifest_params"], "_lsu_sa_=T0&b=1")
+        self.assertEqual(item.props["inputstream.adaptive.stream_params"], "_lsu_sa_=T0&b=1")
 
     def test_play_live_hls_through_ffmpegdirect_in_real_time(self):
         kodi = self.run_plugin("play_live", "?id=c1")

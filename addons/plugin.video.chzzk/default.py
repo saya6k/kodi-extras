@@ -19,6 +19,7 @@ ROOT = f"plugin://{ADDON.getAddonInfo('id')}/"
 HANDLE = int(sys.argv[1])
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
 CHAT_PROPERTY = "plugin.video.chzzk.chat"
+WATCHED_COLOR = "FF00FFA3"  # CHZZK's green
 
 
 def text(string_id):
@@ -108,14 +109,30 @@ def add_channel(channel):
     xbmcplugin.addDirectoryItem(HANDLE, url("channel", id=channel["channel_id"]), item, isFolder=True)
 
 
+def fill(label, percent):
+    """Fills the label with colour up to the watched part, like a progress bar: a
+    plugin cannot draw on the row itself, whose background is the skin's."""
+    # At least a letter, and all of it only when watched to the end.
+    cut = len(label) if percent == 100 else min(max(1, round(len(label) * percent / 100)), len(label) - 1)
+    # The percentage first: skins cut a long label at its end.
+    return f"[{percent}%] [COLOR {WATCHED_COLOR}]{label[:cut]}[/COLOR]{label[cut:]}"
+
+
 def add_video(video):
     label = adult_mark(video["title"]) if video["adult"] else video["title"]
+    if video["percent"]:
+        label = fill(label, video["percent"])
     item = xbmcgui.ListItem(label)
     item.setArt({"thumb": video["thumbnail"], "fanart": video["thumbnail"]})
     tag = item.getVideoInfoTag()
     tag.setTitle(video["title"])
     tag.setDuration(int(video["duration"]))
     tag.setPremiered(video["date"])
+    if video["percent"] == 100:
+        tag.setPlaycount(1)
+    elif video["percent"]:
+        # Kodi offers to resume there, and the skin marks the video as started.
+        tag.setResumePoint(video["watched"], video["duration"])
     tag.setGenres([video["category"]] if video["category"] else [])
     item.setProperty("IsPlayable", "true")
     xbmcplugin.addDirectoryItem(HANDLE, url("play_video", no=video["video_no"]), item, isFolder=False)
@@ -233,7 +250,7 @@ def play(stream, live=False):
     # (Player.GetItem leaves out the info tag of a plugin's item): the label
     # names the streamer too, as the lists do. Without it they show "play_live".
     label = f"{info['channel_name']} - {info['title']}" if info["channel_name"] else info["title"]
-    item = xbmcgui.ListItem(label, path=stream.kodi_path())
+    item = xbmcgui.ListItem(label, path=stream.url)
     item.setArt({"thumb": info["thumbnail"] or info["channel_image"], "icon": info["channel_image"],
                  "fanart": info["thumbnail"]})
     tag = item.getVideoInfoTag()
@@ -241,10 +258,10 @@ def play(stream, live=False):
     tag.setArtists([info["channel_name"]])
     tag.setGenres([info["category"]] if info["category"] else [])
     tag.setPlot(info["channel_name"])
-    item.setMimeType(stream.mime)
+    item.setMimeType(chzzk.HLS)
     item.setContentLookup(False)
-    if stream.mime == chzzk.HLS:
-        # CHZZK's HLS segments carry video and audio in one fMP4 file: inputstream.adaptive
+    if not stream.token:
+        # A live's HLS segments carry video and audio in one fMP4 file: inputstream.adaptive
         # plays them without sound, and Kodi's own demuxer ends a live after one playlist.
         item.setProperty("inputstream", "inputstream.ffmpegdirect")
         item.setProperty("inputstream.ffmpegdirect.manifest_type", "hls")
@@ -253,9 +270,10 @@ def play(stream, live=False):
     else:
         item.setProperty("inputstream", "inputstream.adaptive")
         # Kodi 20 needs the type; inputstream.adaptive 21 and later work it out.
-        item.setProperty("inputstream.adaptive.manifest_type", "mpd")
-        if stream.headers:
-            item.setProperty("inputstream.adaptive.manifest_headers", urllib.parse.urlencode(stream.headers, quote_via=urllib.parse.quote))
+        item.setProperty("inputstream.adaptive.manifest_type", "hls")
+        # On the quality playlists and on the segments; ffmpegdirect cannot add it.
+        item.setProperty("inputstream.adaptive.manifest_params", stream.token)
+        item.setProperty("inputstream.adaptive.stream_params", stream.token)
     xbmcplugin.setResolvedUrl(HANDLE, True, item)
 
 
