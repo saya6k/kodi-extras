@@ -21,7 +21,7 @@ def plain(text):
 class Font:
     """A TrueType font's horizontal metrics, in pixels at a size."""
 
-    def __init__(self, data, size):
+    def __init__(self, data, size, bold=False):
         tables = {}
         for i in range(struct.unpack(">H", data[4:6])[0]):
             entry = data[12 + 16 * i:28 + 16 * i]
@@ -31,6 +31,8 @@ class Font:
         ascender, descender = struct.unpack(">hh", data[hhea + 4:hhea + 8])
         metrics = struct.unpack(">H", data[hhea + 34:hhea + 36])[0]
         self.scale = size / units
+        # Kodi makes [B] by widening every glyph by a 24th of the size.
+        self.extra = size / 24 if bold else 0
         # As Kodi spaces the lines of a text box (30 px for Arial at 26, measured).
         self.line_height = int((ascender - descender) * self.scale)
         self.advances = struct.unpack(f">{metrics * 2}H", data[hmtx:hmtx + metrics * 4])[::2]
@@ -42,7 +44,7 @@ class Font:
         for char in text:
             if char not in self.cache:
                 glyph = self.glyphs.get(ord(char), 0)
-                self.cache[char] = self.advances[min(glyph, len(self.advances) - 1)] * self.scale
+                self.cache[char] = self.advances[min(glyph, len(self.advances) - 1)] * self.scale + self.extra
             total += self.cache[char]
         return total
 
@@ -111,22 +113,32 @@ def wrap(text, font, width):
 
 # Pixels, in the skin's coordinates.
 PADDING_X, PADDING_Y = 14, 8
+DONATION_PADDING_Y = 14
 GAP = 10
 NICK_GAP = 2
 # Over the measured width: Kodi places glyphs on whole pixels.
 SLACK = 6
 
 
-def stack(messages, font, nick_font, width, top, bottom):
+def padding_y(message):
+    return DONATION_PADDING_Y if message["donation"] else PADDING_Y
+
+
+def stack(messages, font, bold_font, nick_font, width, top, bottom):
     """Where the latest messages go, newest at the bottom, as many as fit
     between top and bottom: [(message, lines, bubble y, w, h, nick y or None)],
-    newest first. nick_font None leaves out the nicknames."""
+    newest first. A donation is in bold_font, under its "head" line if it has
+    one. nick_font None leaves out the nicknames."""
     placed = []
     y = bottom
     for message in reversed(messages):
-        lines = wrap(message["text"], font, width - 2 * PADDING_X - SLACK) if message["text"] else [""]
-        w = int(max(font.width(line) for line in lines)) + SLACK + 2 * PADDING_X
-        h = len(lines) * font.line_height + 2 * PADDING_Y
+        text_font = bold_font if message["donation"] else font
+        lines = []
+        for part in filter(None, (message.get("head"), message["text"])):
+            lines += wrap(part, text_font, width - 2 * PADDING_X - SLACK)
+        lines = lines or [""]
+        w = int(max(text_font.width(line) for line in lines)) + SLACK + 2 * PADDING_X
+        h = len(lines) * font.line_height + 2 * padding_y(message)
         bubble_y = y - h
         nick_y = bubble_y - NICK_GAP - nick_font.line_height if nick_font and message["nick"] else None
         y = bubble_y if nick_y is None else nick_y

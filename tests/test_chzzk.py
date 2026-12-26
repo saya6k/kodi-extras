@@ -511,10 +511,25 @@ class ChatTest(unittest.TestCase):
 
     def test_message_without_emoticons_and_empty_ones_dropped(self):
         self.assertEqual(chat.message_item(chat_entry("닉", "안녕 {:d_47:} 하세요\n")),
-                         {"nick": "닉", "text": "안녕 하세요", "donation": False})
+                         {"nick": "닉", "text": "안녕 하세요", "donation": False, "amount": 0, "gift": None})
         self.assertIsNone(chat.message_item(chat_entry("닉", "{:d_47:}")))
         self.assertEqual(chat.message_item({"msg": "", "profile": "null"}, donation=True),
-                         {"nick": "", "text": "", "donation": True})
+                         {"nick": "", "text": "", "donation": True, "amount": 0, "gift": None})
+        # As a donation came on 2026-12-26: anonymous, 1,000 cheese.
+        entry = {"msg": "hi", "profile": None, "extras": json.dumps({"payAmount": 1000, "isAnonymous": True})}
+        self.assertEqual(chat.message_item(entry, donation=True)["amount"], 1000)
+        self.assertEqual(chat.message_item(dict(entry, extras='{"payAmount": 0}'), donation=True)["amount"], 0)
+        self.assertEqual(chat.message_item(dict(entry, extras="broken"), donation=True)["amount"], 0)
+
+    def test_gifted_subscriptions(self):
+        """As the web client reads them (msgTypeCode 12)."""
+        def gift(**extras):
+            item = chat.message_item({"msg": "", "profile": None, "extras": json.dumps(extras)}, donation=True)
+            return item["donation"], item["gift"]
+        self.assertEqual(gift(giftType="SUBSCRIPTION_GIFT", giftTierName="T1", quantity=10),
+                         (True, {"tier": "T1", "quantity": 10, "receiver": ""}))
+        self.assertEqual(gift(giftType="SUBSCRIPTION_GIFT_RECEIVER", giftTierName="T1", receiverNickname="닉"),
+                         (True, {"tier": "T1", "quantity": 1, "receiver": "닉"}))
         self.assertEqual(chat.message_item({"msg": "hi", "profile": "not json"})["nick"], "")
 
     def test_joins_answers_pings_and_reads_chats_until_closed(self):
@@ -622,7 +637,7 @@ class BubblesTest(unittest.TestCase):
         line = self.font.line_height
         pad_x, pad_y, slack = bubbles.PADDING_X, bubbles.PADDING_Y, bubbles.SLACK
         width = 2 * pad_x + slack + 100  # Ten "가" a line.
-        placed = bubbles.stack(messages, self.font, self.font, width, 0, 1000)
+        placed = bubbles.stack(messages, self.font, self.font, self.font, width, 0, 1000)
         newest, middle, oldest = placed
         self.assertEqual(newest[1], ["가가가가가가가가가가", "가가"])
         self.assertEqual(newest[2:], (1000 - 2 * line - 2 * pad_y, 100 + slack + 2 * pad_x, 2 * line + 2 * pad_y,
@@ -632,8 +647,27 @@ class BubblesTest(unittest.TestCase):
         self.assertEqual(middle[2] + middle[4], newest[5] - bubbles.GAP)
         self.assertEqual(oldest[0]["nick"], "x")
         # Without nicknames, and only what fits.
-        self.assertEqual([p[5] for p in bubbles.stack(messages, self.font, None, width, 0, 1000)], [None] * 3)
-        self.assertEqual(len(bubbles.stack(messages, self.font, None, width, 1000 - 50, 1000)), 1)
+        self.assertEqual([p[5] for p in bubbles.stack(messages, self.font, self.font, None, width, 0, 1000)], [None] * 3)
+        self.assertEqual(len(bubbles.stack(messages, self.font, self.font, None, width, 1000 - 50, 1000)), 1)
+
+    def test_a_long_head_wraps(self):
+        message = {"nick": "", "text": "a", "head": "aa aa aa", "donation": True}
+        width = 2 * bubbles.PADDING_X + bubbles.SLACK + 30
+        self.assertEqual(bubbles.stack([message], self.font, self.font, None, width, 0, 1000)[0][1],
+                         ["aa aa", "aa", "a"])
+
+    def test_donation_is_bold_with_its_amount_first(self):
+        bold = bubbles.Font(FONT, 10, bold=True)
+        self.assertAlmostEqual(bold.width("aa"), self.font.width("aa") + 2 * 10 / 24)
+
+        def lines(text, head):
+            message = {"nick": "", "text": text, "head": head, "donation": True}
+            (_, got, _, _, height, _), = bubbles.stack([message], self.font, bold, None, 300, 0, 1000)
+            self.assertEqual(height, len(got) * 10 + 2 * bubbles.DONATION_PADDING_Y)
+            return got
+        self.assertEqual(lines("가 가", "1,000"), ["1,000", "가 가"])
+        self.assertEqual(lines("", "1,000"), ["1,000"])
+        self.assertEqual(lines("", ""), [""])
 
 
 class FakeKodi:

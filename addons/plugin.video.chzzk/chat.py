@@ -26,17 +26,30 @@ def server(chat_channel_id):
     return f"kr-ss{sum(map(ord, chat_channel_id)) % 9 + 1}.chat.naver.com"
 
 
-def message_item(entry, donation=False):
-    """A chat or donation, as the overlay shows it: {nick, text, donation}, or
-    None for one with nothing to show."""
+def parsed(text):
+    """The object in a JSON string of a message; empty without one."""
     try:
-        profile = json.loads(entry.get("profile") or "null") or {}
+        return json.loads(text or "null") or {}
     except ValueError:
-        profile = {}
+        return {}
+
+
+def message_item(entry, donation=False):
+    """A chat or donation, as the overlay shows it: {nick, text, donation,
+    amount, gift}, or None for one with nothing to show. The amount is in cheese:
+    0 when the donor hides it, and for a subscription. A gift of subscriptions
+    is {tier, quantity, receiver}: to the channel's viewers, or to the receiver."""
+    profile, extras = parsed(entry.get("profile")), parsed(entry.get("extras"))
     text = " ".join(EMOTICON.sub("", entry.get("msg") or "").split())
+    gift = None
+    if extras.get("giftType"):
+        donation = True
+        gift = {"tier": extras.get("giftTierName") or "", "quantity": extras.get("quantity") or 1,
+                "receiver": extras.get("receiverNickname") or ""}
     if not text and not donation:
         return None
-    return {"nick": profile.get("nickname") or "", "text": text, "donation": donation}
+    return {"nick": profile.get("nickname") or "", "text": text, "donation": donation,
+            "amount": extras.get("payAmount") or 0 if donation else 0, "gift": gift}
 
 
 class WebSocket:
