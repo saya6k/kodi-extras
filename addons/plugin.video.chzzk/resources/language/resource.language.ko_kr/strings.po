@@ -151,3 +151,14 @@ msgctxt "#32044"
 msgid "CHZZK refused: %s"
 msgstr "치지직이 거부했습니다: %s"
 
+msgctxt "#32059"
+msgid "%s cheese"
+msgstr "치즈 %s개"
+
+msgctxt "#32060"
+msgid "Gifted subscriptions: %s x %s"
+msgstr "구독권 선물: %s %s개"
+
+msgctxt "#32061"
+msgid "Gifted a subscription: %s to %s"
+msgstr "구독권 선물: %s, %s님에게"

@@ -75,8 +75,9 @@ class Slot:
             control.setColorDiffuse(color)
         place(self.tail, x - TAIL_OUT, y, TAIL_OUT + RADIUS, TAIL_HEIGHT)
         self.tail.setColorDiffuse(color)
-        place(self.text, x + bubbles.PADDING_X, y + bubbles.PADDING_Y - TEXT_RAISE, w - 2 * bubbles.PADDING_X, h)
-        self.text.setText("[CR]".join(lines))
+        place(self.text, x + bubbles.PADDING_X, y + bubbles.padding_y(message) - TEXT_RAISE, w - 2 * bubbles.PADDING_X, h)
+        text = "[CR]".join(lines)
+        self.text.setText(f"[B]{text}[/B]" if message["donation"] else text)
         for control in self.circles + self.rects + [self.tail, self.text]:
             control.setVisible(True)
         named = nick_y is not None
@@ -120,7 +121,13 @@ class Overlay(threading.Thread):
         data = bytes(font.readBytes())
         font.close()
         self.font = bubbles.Font(data, FONT_SIZE)
+        self.bold_font = bubbles.Font(data, FONT_SIZE, bold=True)
         self.nick_font = bubbles.Font(data, NICK_SIZE) if nicknames else None
+        # Kodi reads an updated add-on's new strings only when it starts again.
+        addon = xbmcaddon.Addon()
+        self.amount_text = addon.getLocalizedString(32059) or "%s"
+        self.gift_text = addon.getLocalizedString(32060) or "%s x %s"
+        self.gift_to_text = addon.getLocalizedString(32061) or "%s > %s"
         media = os.path.join(xbmcaddon.Addon().getAddonInfo("path"), "resources", "media")
         self.slots = [Slot(media) for _ in range(SLOTS)]
         controls = [control for slot in self.slots for control in slot.controls()]
@@ -154,7 +161,8 @@ class Overlay(threading.Thread):
                 if self.stopped.is_set():
                     break
                 self.messages.append(dict(message, nick=bubbles.plain(message["nick"]),
-                                          text=bubbles.plain(message["text"])))
+                                          text=bubbles.plain(message["text"]),
+                                          head=bubbles.plain(self.head(message))))
                 self.draw()
         except Exception as error:
             # Kodi or the chat failed: try again after the wait, not never.
@@ -162,8 +170,18 @@ class Overlay(threading.Thread):
         finally:
             self.chat.close()
 
+    def head(self, message):
+        """The first line of a donation: what was given."""
+        gift = message["gift"]
+        if gift and gift["receiver"]:
+            return self.gift_to_text % (gift["tier"], gift["receiver"])
+        if gift:
+            return self.gift_text % (gift["tier"], gift["quantity"])
+        return self.amount_text % f"{message['amount']:,}" if message["amount"] else ""
+
     def draw(self):
-        placed = bubbles.stack(list(self.messages), self.font, self.nick_font, self.width, self.top, self.bottom)
+        placed = bubbles.stack(list(self.messages), self.font, self.bold_font, self.nick_font, self.width,
+                               self.top, self.bottom)
         for slot, bubble in zip(self.slots, placed):
             slot.show(self.x, bubble, self.width)
         for slot in self.slots[len(placed):]:
