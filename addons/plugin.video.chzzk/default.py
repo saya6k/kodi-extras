@@ -151,6 +151,8 @@ def end(content="videos"):
 
 def root(_query):
     folder(text(32010), "popular")
+    # Kodi reads an updated add-on's new strings only when it starts again.
+    folder(text(32015) or "Popular categories", "popular_categories")
     folder(text(32011), "search_lives")
     folder(text(32012), "search_channels")
     if client().logged_in:
@@ -207,12 +209,25 @@ def followings(_query):
     end("files")
 
 
+def add_category(category):
+    item = xbmcgui.ListItem(f"{category['name']} ({category['lives']}) · {text(32030) % short_count(category['viewers'])}")
+    item.setArt({"thumb": category["poster"], "poster": category["poster"]})
+    xbmcplugin.addDirectoryItem(HANDLE, url("category", type=category["type"], id=category["id"]), item, isFolder=True)
+
+
+def popular_categories(query):
+    cursor = json.loads(query["cursor"]) if "cursor" in query else None
+    found, next_cursor = client().popular_categories(cursor)
+    for category in found:
+        add_category(category)
+    if next_cursor:
+        next_page("popular_categories", cursor=json.dumps(next_cursor))
+    end("files")
+
+
 def categories(_query):
     for category in sorted(client().following_categories(), key=lambda c: -c["viewers"]):
-        item = xbmcgui.ListItem(f"{category['name']} ({category['lives']}) · {text(32030) % short_count(category['viewers'])}")
-        item.setArt({"thumb": category["poster"], "poster": category["poster"]})
-        xbmcplugin.addDirectoryItem(HANDLE, url("category", type=category["type"], id=category["id"]), item,
-                                    isFolder=True)
+        add_category(category)
     end("files")
 
 
@@ -317,7 +332,7 @@ def unfollow(query):
 
 
 ROUTES = {
-    "": root, "popular": popular, "search_lives": search_lives, "search_channels": search_channels,
+    "": root, "popular": popular, "popular_categories": popular_categories, "search_lives": search_lives, "search_channels": search_channels,
     "followings": followings, "categories": categories, "category": category, "channel": channel, "play_live": play_live, "play_video": play_video,
     "tv_add": tv_add, "tv_remove": tv_remove, "follow": follow, "unfollow": unfollow,
 }

@@ -51,6 +51,10 @@ msgctxt "#32014"
 msgid "Followed categories"
 msgstr "팔로잉 카테고리"
 
+msgctxt "#32015"
+msgid "Popular categories"
+msgstr "인기 카테고리"
+
 msgctxt "#32030"
 msgid "%s watching"
 msgstr "%s명 시청 중"

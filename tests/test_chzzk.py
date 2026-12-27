@@ -92,6 +92,11 @@ ANSWERS = {
                                                           "openDate": "2026-12-10 20:00:00"}),
     "/service/v1/channels/following-lives": lambda q: ok({"totalCount": 1, "followingList": [
         {"channelId": "c1", "channel": CHANNEL, "liveInfo": LIVE}]}),
+    "/service/v1/categories/live": lambda q: ok({
+        "size": 20, "page": {"next": {"concurrentUserCount": 1014, "openLiveCount": 52, "categoryId": "Maple"}, "prev": None},
+        "data": [{"categoryType": "GAME", "categoryId": "League_of_Legends", "categoryValue": "리그 오브 레전드",
+                  "posterImageUrl": "https://img/lol.jpg", "openLiveCount": 206, "concurrentUserCount": 120388}]
+        * (1 if "categoryId" in q else 20)}),
     "/service/v1/categories/following": lambda q: (
         ok({"followingList": [
             {"categoryType": "GAME", "categoryId": "League_of_Legends", "categoryValue": "리그 오브 레전드",
@@ -1141,11 +1146,27 @@ class PluginTest(ApiCase):
 
     def test_root_shows_followings_only_with_cookies(self):
         routes = [url for url, _, _ in self.run_plugin("").items]
-        self.assertEqual(routes, ["plugin://plugin.video.chzzk/popular", "plugin://plugin.video.chzzk/search_lives",
+        self.assertEqual(routes, ["plugin://plugin.video.chzzk/popular", "plugin://plugin.video.chzzk/popular_categories",
+                                  "plugin://plugin.video.chzzk/search_lives",
                                   "plugin://plugin.video.chzzk/search_channels"])
         routes = [url for url, _, _ in self.run_plugin("", settings={"nid_aut": "a", "nid_ses": "b"}).items]
         self.assertIn("plugin://plugin.video.chzzk/followings", routes)
         self.assertIn("plugin://plugin.video.chzzk/categories", routes)
+
+    def test_popular_categories_by_page(self):
+        kodi = self.run_plugin("popular_categories")
+        (category_url, item, is_folder) = kodi.items[0]
+        self.assertEqual((category_url, item.label, is_folder),
+                         ("plugin://plugin.video.chzzk/category?type=GAME&id=League_of_Legends",
+                          "리그 오브 레전드 (206) · #32030 120.4K", True))
+        page = urllib.parse.urlparse(kodi.items[-1][0])
+        self.assertEqual((len(kodi.items), page.path), (21, "/popular_categories"))
+        # A short page is the last, whatever cursor comes with it.
+        kodi = self.run_plugin("popular_categories", "?" + page.query)
+        asked = FakeApi.requests[-1][1]
+        self.assertEqual((asked["concurrentUserCount"], asked["openLiveCount"], asked["categoryId"]),
+                         ("1014", "52", "Maple"))
+        self.assertEqual(len(kodi.items), 1)
 
     def test_followed_categories_open_their_lives_by_page(self):
         kodi = self.run_plugin("categories", settings={"nid_aut": "a", "nid_ses": "b"})
