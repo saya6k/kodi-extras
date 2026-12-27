@@ -6,11 +6,17 @@ Kodi's FreeType lays them out at the font's size.
 """
 
 import bisect
+import math
 import re
 import struct
 
 # Kodi's label formatting; a chatter's would break the lines or the colours.
 KODI_TAG = re.compile(r"\[(?=/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|COLOR|TABS|CR)\b)", re.IGNORECASE)
+
+# Stands for an emoticon in a text: a private-use character, as wide as its
+# picture, which goes over no-break spaces.
+EMOTE = "\ue000"
+BLANK = "\u00a0"
 
 
 def plain(text):
@@ -38,6 +44,8 @@ class Font:
         self.advances = struct.unpack(f">{metrics * 2}H", data[hmtx:hmtx + metrics * 4])[::2]
         self.glyphs = cmap(data, tables["cmap"])
         self.cache = {}
+        self.gap = BLANK * math.ceil(self.line_height / self.width(BLANK))
+        self.cache[EMOTE] = self.width(self.gap)
 
     def width(self, text):
         total = 0
@@ -109,6 +117,18 @@ def wrap(text, font, width):
             line += char
     lines.append(line)
     return lines
+
+
+def emote_places(lines, font):
+    """The lines with room for the emoticons, and where each one's square of a
+    line's height goes: [(x, y)] from the text's corner."""
+    places = []
+    for i, line in enumerate(lines):
+        for at, char in enumerate(line):
+            if char == EMOTE:
+                x = font.width(line[:at]) + (font.width(EMOTE) - font.line_height) / 2
+                places.append((x, i * font.line_height))
+    return [line.replace(EMOTE, font.gap) for line in lines], places
 
 
 # Pixels, in the skin's coordinates.

@@ -17,6 +17,7 @@ import xbmcvfs
 import bubbles
 import chat
 import chzzk
+import emotes
 
 FULLSCREEN_VIDEO = 12005
 # Of the window's width and height (the skin's coordinates).
@@ -27,6 +28,7 @@ MARGIN = 0.03
 FONT, FONT_SIZE = "font13", 26
 NICK_FONT, NICK_SIZE = "font12", 23
 FONT_FILE = "special://xbmc/media/Fonts/arial.ttf"
+EMOTES = "special://temp/plugin.video.chzzk/"
 RADIUS = 14
 TAIL_OUT, TAIL_HEIGHT = 8, 16
 # Kodi draws Hangul this far below the middle of its line (measured on the Vero V).
@@ -45,53 +47,90 @@ RETRY = 10
 class Slot:
     """The controls of one bubble: a rounded rectangle (two rectangles and
     four circles, as Python's images cannot keep their corners unstretched),
-    the tail, the text, and the nickname over a shadow."""
+    the tail, the text, the nickname over a shadow, and the emoticons."""
 
-    def __init__(self, media):
+    def __init__(self, window, media):
         def image(name):
             return xbmcgui.ControlImage(0, 0, 1, 1, os.path.join(media, name), colorDiffuse=BUBBLE)
+        self.window = window
         self.circles = [image("circle.png") for _ in range(4)]
         self.rects = [image("white.png") for _ in range(2)]
         self.tail = image("tail.png")
         self.text = xbmcgui.ControlTextBox(0, 0, 1, 1, font=FONT, textColor=TEXT)
         self.shadow = xbmcgui.ControlLabel(0, 0, 1, 1, "", font=NICK_FONT, textColor=SHADOW)
         self.nick = xbmcgui.ControlLabel(0, 0, 1, 1, "", font=NICK_FONT, textColor=NICK)
+        # Made as messages need them, and kept for the next ones.
+        self.emotes = []
+        self.places = []
+        self.message = None
 
     def controls(self):
-        return self.circles + self.rects + [self.tail, self.text, self.shadow, self.nick]
+        return self.circles + self.rects + [self.tail, self.text, self.shadow, self.nick] + self.emotes
 
     def hide(self):
+        self.message = None
         for control in self.controls():
             control.setVisible(False)
 
-    def show(self, x, placed, width):
+    def show(self, x, placed, width, font):
+        """Kodi takes a new text later than a new size or place, so a bubble
+        keeps its message and only moves."""
         message, lines, y, w, h, nick_y = placed
-        color = DONATION if message["donation"] else BUBBLE
+        if message is not self.message:
+            self.fill(message, lines, w, h, width, font, nick_y is not None)
         d = 2 * RADIUS
-        boxes = [(x, y, d, d), (x + w - d, y, d, d), (x, y + h - d, d, d), (x + w - d, y + h - d, d, d),
-                 (x + RADIUS, y, w - d, h), (x, y + RADIUS, w, h - d)]
-        for control, (bx, by, bw, bh) in zip(self.circles + self.rects, boxes):
-            place(control, bx, by, bw, bh)
+        corners = [(x, y), (x + w - d, y), (x, y + h - d), (x + w - d, y + h - d), (x + RADIUS, y), (x, y + RADIUS)]
+        for control, (cx, cy) in zip(self.circles + self.rects, corners):
+            move(control, cx, cy)
+        move(self.tail, x - TAIL_OUT, y)
+        text_x, text_y = x + bubbles.PADDING_X, y + bubbles.padding_y(message)
+        move(self.text, text_x, text_y - TEXT_RAISE)
+        for control, (ex, ey) in zip(self.emotes, self.places):
+            move(control, text_x + ex, text_y + ey)
+        if nick_y is not None:
+            for control, dx in ((self.shadow, 2), (self.nick, 0)):
+                move(control, x + 4 + dx, nick_y - TEXT_RAISE + dx)
+
+    def fill(self, message, lines, w, h, width, font, named):
+        self.message = message
+        color = DONATION if message["donation"] else BUBBLE
+        lines, self.places = bubbles.emote_places(lines, font)
+        for control in self.rects + self.circles + [self.tail]:
             control.setColorDiffuse(color)
-        place(self.tail, x - TAIL_OUT, y, TAIL_OUT + RADIUS, TAIL_HEIGHT)
-        self.tail.setColorDiffuse(color)
-        place(self.text, x + bubbles.PADDING_X, y + bubbles.padding_y(message) - TEXT_RAISE, w - 2 * bubbles.PADDING_X, h)
+        d = 2 * RADIUS
+        for control in self.circles:
+            resize(control, d, d)
+        resize(self.rects[0], w - d, h)
+        resize(self.rects[1], w, h - d)
+        resize(self.tail, TAIL_OUT + RADIUS, TAIL_HEIGHT)
+        resize(self.text, w - 2 * bubbles.PADDING_X, h)
         text = "[CR]".join(lines)
         self.text.setText(f"[B]{text}[/B]" if message["donation"] else text)
         for control in self.circles + self.rects + [self.tail, self.text]:
             control.setVisible(True)
-        named = nick_y is not None
         if named:
             nick = message["nick"] + (" ♥" if message["donation"] else "")
-            for control, dx in ((self.shadow, 2), (self.nick, 0)):
-                place(control, x + 4 + dx, nick_y - TEXT_RAISE + dx, width, NICK_SIZE + 8)
+            for control in (self.shadow, self.nick):
+                resize(control, width, NICK_SIZE + 8)
                 control.setLabel(nick)
         self.shadow.setVisible(named)
         self.nick.setVisible(named)
+        for control, path in zip(self.emotes, message["emotes"]):
+            control.setImage(path, False)
+        size = font.line_height
+        more = [xbmcgui.ControlImage(0, -size, size, size, path) for path in message["emotes"][len(self.emotes):]]
+        if more:
+            self.window.addControls(more)
+            self.emotes += more
+        for i, control in enumerate(self.emotes):
+            control.setVisible(i < len(message["emotes"]))
 
 
-def place(control, x, y, w, h):
+def move(control, x, y):
     control.setPosition(int(x), int(y))
+
+
+def resize(control, w, h):
     control.setWidth(int(w))
     control.setHeight(int(h))
 
@@ -129,9 +168,10 @@ class Overlay(threading.Thread):
         self.gift_text = addon.getLocalizedString(32060) or "%s x %s"
         self.gift_to_text = addon.getLocalizedString(32061) or "%s > %s"
         media = os.path.join(xbmcaddon.Addon().getAddonInfo("path"), "resources", "media")
-        self.slots = [Slot(media) for _ in range(SLOTS)]
-        controls = [control for slot in self.slots for control in slot.controls()]
-        window.addControls(controls)
+        self.emotes = emotes.Emotes(xbmcvfs.translatePath(EMOTES))
+        # In the order of the messages, newest first.
+        self.slots = collections.deque(Slot(window, media) for _ in range(SLOTS))
+        window.addControls([control for slot in self.slots for control in slot.controls()])
         try:
             for slot in self.slots:
                 slot.hide()
@@ -139,7 +179,7 @@ class Overlay(threading.Thread):
                 self.follow()
                 self.stopped.wait(RETRY)
         finally:
-            window.removeControls(controls)
+            window.removeControls([control for slot in self.slots for control in slot.controls()])
 
     def follow(self):
         """Shows the chat until it ends or stop()."""
@@ -160,9 +200,14 @@ class Overlay(threading.Thread):
             for message in self.chat:
                 if self.stopped.is_set():
                     break
+                message = self.emotes.resolve(message)
+                if not message:
+                    continue
                 self.messages.append(dict(message, nick=bubbles.plain(message["nick"]),
                                           text=bubbles.plain(message["text"]),
                                           head=bubbles.plain(self.head(message))))
+                # The oldest one's bubble becomes the new one's.
+                self.slots.rotate(1)
                 self.draw()
         except Exception as error:
             # Kodi or the chat failed: try again after the wait, not never.
@@ -183,9 +228,10 @@ class Overlay(threading.Thread):
         placed = bubbles.stack(list(self.messages), self.font, self.bold_font, self.nick_font, self.width,
                                self.top, self.bottom)
         for slot, bubble in zip(self.slots, placed):
-            slot.show(self.x, bubble, self.width)
-        for slot in self.slots[len(placed):]:
-            slot.hide()
+            slot.show(self.x, bubble, self.width, self.bold_font if bubble[0]["donation"] else self.font)
+        for slot in list(self.slots)[len(placed):]:
+            if slot.message:
+                slot.hide()
 
     def stop(self):
         self.stopped.set()

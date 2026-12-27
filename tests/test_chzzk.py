@@ -4,6 +4,7 @@ one (checked 2026-11-25). Run: python3 -m unittest discover -s tests"""
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import socket
@@ -26,6 +27,7 @@ sys.path.insert(0, PLUGIN)
 import bubbles  # noqa: E402
 import chat  # noqa: E402
 import chzzk  # noqa: E402
+import emotes  # noqa: E402
 import hls  # noqa: E402
 import tv  # noqa: E402
 
@@ -515,15 +517,25 @@ class ChatTest(unittest.TestCase):
 
     def test_message_without_emoticons_and_empty_ones_dropped(self):
         self.assertEqual(chat.message_item(chat_entry("닉", "안녕 {:d_47:} 하세요\n")),
-                         {"nick": "닉", "text": "안녕 하세요", "donation": False, "amount": 0, "gift": None})
+                         {"nick": "닉", "text": "안녕 하세요", "emotes": [], "donation": False, "amount": 0, "gift": None})
         self.assertIsNone(chat.message_item(chat_entry("닉", "{:d_47:}")))
         self.assertEqual(chat.message_item({"msg": "", "profile": "null"}, donation=True),
-                         {"nick": "", "text": "", "donation": True, "amount": 0, "gift": None})
+                         {"nick": "", "text": "", "emotes": [], "donation": True, "amount": 0, "gift": None})
         # As a donation came on 2026-12-26: anonymous, 1,000 cheese.
         entry = {"msg": "hi", "profile": None, "extras": json.dumps({"payAmount": 1000, "isAnonymous": True})}
         self.assertEqual(chat.message_item(entry, donation=True)["amount"], 1000)
         self.assertEqual(chat.message_item(dict(entry, extras='{"payAmount": 0}'), donation=True)["amount"], 0)
         self.assertEqual(chat.message_item(dict(entry, extras="broken"), donation=True)["amount"], 0)
+
+    def test_emoticons_with_their_pictures(self):
+        def item(msg, emojis):
+            return chat.message_item({"msg": msg, "profile": None, "extras": json.dumps({"emojis": emojis})})
+        got = item("{:a:}{:b:} hi \ue000{:none:} {:a:}", {"a": "https://x/a.png", "b": "https://x/b.gif"})
+        self.assertEqual((got["text"], got["emotes"]),
+                         ("\ue000\ue000 hi \ue000", ["https://x/a.png", "https://x/b.gif", "https://x/a.png"]))
+        for emojis in (None, [], "a", {"a": 1}, {"a": None}):
+            with self.subTest(emojis):
+                self.assertIsNone(item("{:a:}", emojis))
 
     def test_gifted_subscriptions(self):
         """As the web client reads them (msgTypeCode 12)."""
@@ -672,6 +684,132 @@ class BubblesTest(unittest.TestCase):
         self.assertEqual(lines("가 가", "1,000"), ["1,000", "가 가"])
         self.assertEqual(lines("", "1,000"), ["1,000"])
         self.assertEqual(lines("", ""), [""])
+
+
+class EmotesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(folder.name, "new")
+        self.asked = []
+        self.emotes = emotes.Emotes(self.folder)
+        patch = unittest.mock.patch("urllib.request.urlopen", self.open)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def open(self, url, timeout):
+        self.asked.append(url)
+        if "bad" in url:
+            raise OSError("no")
+        return io.BytesIO(b"x" * (emotes.MAX_SIZE + 1) if "big" in url else b"picture")
+
+    def test_downloads_each_picture_once(self):
+        url = "https://ssl.pstatic.net/icon/b_15.GIF?type=f60_60"
+        path = self.emotes.path(url)
+        self.assertTrue(path.startswith(self.folder) and path.endswith(".gif"))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"picture")
+        self.assertEqual(self.emotes.path(url), path)
+        self.assertEqual(emotes.Emotes(self.folder).path(url), path)
+        self.assertEqual(self.asked, [url])
+
+    def test_a_failed_one_is_not_asked_for_again(self):
+        for url in ("https://a.pstatic.net/bad.png", "https://a.pstatic.net/big.png"):
+            self.assertIsNone(self.emotes.path(url))
+            self.assertIsNone(self.emotes.path(url))
+        self.assertEqual(len(self.asked), 2)
+
+    def test_only_pictures_of_naver(self):
+        for url in ("http://a.pstatic.net/a.png", "https://evil.com/a.png", "https://evilpstatic.net/a.png",
+                    "https://a.pstatic.net@evil.com/a.png", "https://a.pstatic.net/a.py", "https://[/a.png",
+                    "file:///etc/a.png", ""):
+            with self.subTest(url):
+                self.assertIsNone(self.emotes.path(url))
+        self.assertEqual(self.asked, [])
+
+    def test_leaves_out_what_has_no_picture(self):
+        good, bad = "https://a.pstatic.net/a.png", "https://a.pstatic.net/bad.png"
+
+        def resolve(text, urls, donation=False):
+            return self.emotes.resolve({"text": text, "emotes": urls, "donation": donation})
+        e = bubbles.EMOTE
+        self.assertEqual(resolve(f"{e}{e} hi {e}", [bad, good, bad]),
+                         {"text": f"{e} hi", "emotes": [self.emotes.path(good)], "donation": False})
+        self.assertIsNone(resolve(e, [bad]))
+        self.assertEqual(resolve(e, [bad], True)["text"], "")
+
+
+class OverlayTest(unittest.TestCase):
+    """overlay.py's bubbles, with Kodi's controls recording what they are given."""
+
+    def setUp(self):
+        class Control:
+            def __init__(self, x, y, w, h, *args, **kwargs):
+                self.at, self.size, self.args, self.visible, self.texts = (x, y), (w, h), args, True, []
+
+            def setPosition(self, x, y):
+                self.at = (x, y)
+
+            def setWidth(self, w):
+                self.size = (w, self.size[1])
+
+            def setHeight(self, h):
+                self.size = (self.size[0], h)
+
+            def setVisible(self, visible):
+                self.visible = visible
+
+            def setColorDiffuse(self, color):
+                pass
+
+            def setText(self, text):
+                self.texts.append(text)
+
+            def setImage(self, path, cache):
+                self.args = (path,)
+            setLabel = setText
+        gui = types.ModuleType("xbmcgui")
+        gui.ControlImage = gui.ControlTextBox = gui.ControlLabel = Control
+        modules = {name: types.ModuleType(name) for name in ("xbmc", "xbmcaddon", "xbmcvfs")}
+        spec = importlib.util.spec_from_file_location("chzzk_overlay", os.path.join(PLUGIN, "overlay.py"))
+        module = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch.dict(sys.modules, dict(modules, xbmcgui=gui)):
+            spec.loader.exec_module(module)
+        self.added = []
+        window = types.SimpleNamespace(addControls=self.added.extend)
+        self.slot = module.Slot(window, "")
+        self.font = bubbles.Font(FONT, 10)
+
+    def show(self, message, bottom):
+        placed, = bubbles.stack([message], self.font, self.font, None, 300, 0, bottom)
+        self.slot.show(100, placed, 300, self.font)
+        return placed
+
+    def message(self, text, *paths):
+        return {"nick": "", "text": text, "emotes": list(paths), "donation": False}
+
+    def test_a_bubble_keeps_its_text_and_only_moves(self):
+        message = self.message("aa")
+        self.show(message, 500)
+        size, (x, y) = self.slot.text.size, self.slot.text.at
+        self.show(message, 400)
+        self.assertEqual((self.slot.text.texts, self.slot.text.size, self.slot.text.at), (["aa"], size, (x, y - 100)))
+
+    def test_emoticons_go_over_the_gaps_of_the_text(self):
+        self.show(self.message(f"aa {bubbles.EMOTE}{bubbles.EMOTE}", "1.png", "2.gif"), 500)
+        x, y = self.slot.text.at
+        first, second = self.slot.emotes
+        self.assertEqual(self.added, [first, second])
+        self.assertEqual((first.args, first.size, second.args), (("1.png",), (10, 10), ("2.gif",)))
+        # "aa " is 12.5 px and a gap 10.
+        self.assertEqual([first.at[0] - x, second.at[0] - x], [12, 22])
+        self.assertEqual(self.slot.text.texts, ["aa " + bubbles.BLANK * 4])
+        # The next message takes the same controls over.
+        self.show(self.message(bubbles.EMOTE, "3.png"), 500)
+        self.assertEqual((self.slot.emotes, first.args, first.visible, second.visible),
+                         ([first, second], ("3.png",), True, False))
+        self.slot.hide()
+        self.assertFalse(first.visible)
 
 
 class HlsTest(ApiCase):
