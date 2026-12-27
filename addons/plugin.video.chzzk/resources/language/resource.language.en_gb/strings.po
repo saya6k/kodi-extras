@@ -51,6 +51,10 @@ msgctxt "#32014"
 msgid "Followed categories"
 msgstr ""
 
+msgctxt "#32015"
+msgid "Popular categories"
+msgstr ""
+
 msgctxt "#32030"
 msgid "%s watching"
 msgstr ""

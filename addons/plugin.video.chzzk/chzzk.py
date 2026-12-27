@@ -249,6 +249,16 @@ class Chzzk:
         return {entry.get("channelId"): live_item(entry.get("liveInfo") or {}, entry.get("channel"))
                 for entry in content.get("followingList") or []}
 
+    def popular_categories(self, cursor=None):
+        """A page of the categories by viewers, and the cursor of the next (or None)."""
+        cursor = cursor or {}
+        content = self.get("/v1/categories/live", size=PAGE_SIZE,
+                           concurrentUserCount=cursor.get("concurrentUserCount"),
+                           openLiveCount=cursor.get("openLiveCount"), categoryId=cursor.get("categoryId"))
+        categories = [category_item(c) for c in content.get("data") or []]
+        # As with a category's lives, the last page still has a next cursor.
+        return categories, (content.get("page") or {}).get("next") if len(categories) == PAGE_SIZE else None
+
     def following_categories(self):
         """The categories the account follows."""
         content = self.get("/v1/categories/following") or {}
