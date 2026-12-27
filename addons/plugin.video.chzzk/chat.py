@@ -14,11 +14,13 @@ import socket
 import ssl
 import struct
 
+import bubbles
+
 CONNECT, CONNECTED, PING, PONG, CHAT, DONATION = 100, 10100, 0, 10000, 93101, 93102
 # The server drops a session that says nothing for about a minute.
 IDLE = 20
-# Emoticons: `{:name:}`, which only the web client turns into pictures.
-EMOTICON = re.compile(r"\{:[^{}:\s]+:\}")
+# Emoticons: `{:name:}`, with the links to their pictures in the extras.
+EMOTICON = re.compile(r"\{:([^{}:\s]+):\}")
 
 
 def server(chat_channel_id):
@@ -35,12 +37,22 @@ def parsed(text):
 
 
 def message_item(entry, donation=False):
-    """A chat or donation, as the overlay shows it: {nick, text, donation,
-    amount, gift}, or None for one with nothing to show. The amount is in cheese:
+    """A chat or donation, as the overlay shows it: {nick, text, emotes, donation,
+    amount, gift}, or None for one with nothing to show. Each bubbles.EMOTE in
+    the text is an emoticon, its picture's link in emotes. The amount is in cheese:
     0 when the donor hides it, and for a subscription. A gift of subscriptions
     is {tier, quantity, receiver}: to the channel's viewers, or to the receiver."""
     profile, extras = parsed(entry.get("profile")), parsed(entry.get("extras"))
-    text = " ".join(EMOTICON.sub("", entry.get("msg") or "").split())
+    emojis = extras.get("emojis")
+    emotes = []
+
+    def emote(match):
+        url = emojis.get(match.group(1)) if isinstance(emojis, dict) else None
+        if not isinstance(url, str):
+            return ""
+        emotes.append(url)
+        return bubbles.EMOTE
+    text = " ".join(EMOTICON.sub(emote, (entry.get("msg") or "").replace(bubbles.EMOTE, "")).split())
     gift = None
     if extras.get("giftType"):
         donation = True
@@ -48,7 +60,7 @@ def message_item(entry, donation=False):
                 "receiver": extras.get("receiverNickname") or ""}
     if not text and not donation:
         return None
-    return {"nick": profile.get("nickname") or "", "text": text, "donation": donation,
+    return {"nick": profile.get("nickname") or "", "text": text, "emotes": emotes, "donation": donation,
             "amount": extras.get("payAmount") or 0 if donation else 0, "gift": gift}
 
 
