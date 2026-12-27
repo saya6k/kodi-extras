@@ -713,6 +713,17 @@ class HlsTest(ApiCase):
             self.assertEqual(caught.exception.code, status)
 
 
+def load_service(kodi, player):
+    """service.py, with player as Kodi's xbmc.Player."""
+    modules = dict(kodi.modules, overlay=types.ModuleType("overlay"))
+    modules["xbmc"].Player, modules["xbmc"].Monitor = player, object
+    with unittest.mock.patch.dict(sys.modules, modules):
+        spec = importlib.util.spec_from_file_location("chzzk_service", os.path.join(PLUGIN, "service.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
 class RawLiveTest(unittest.TestCase):
     """service.py's player, when another program gives Kodi a CHZZK link."""
 
@@ -731,14 +742,7 @@ class RawLiveTest(unittest.TestCase):
             def play(self, url, item=None):
                 calls.append((url, item))
 
-        kodi = FakeKodi({}, "")
-        modules = dict(kodi.modules, overlay=types.ModuleType("overlay"))
-        modules["xbmc"].Player, modules["xbmc"].Monitor = Player, object
-        with unittest.mock.patch.dict(sys.modules, modules):
-            spec = importlib.util.spec_from_file_location("chzzk_service", os.path.join(PLUGIN, "service.py"))
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            module.Player(lambda url: "proxied:" + url).onPlayBackStarted()
+        load_service(FakeKodi({}, ""), Player).Player(lambda url: "proxied:" + url).onPlayBackStarted()
         return calls
 
     def test_stops_and_plays_it_as_the_plugin_would(self):
@@ -771,6 +775,47 @@ class RawLiveTest(unittest.TestCase):
                 self.assertEqual(self.start(url), [])
 
 
+class ChatChannelTest(unittest.TestCase):
+    """Which channel's chat service.py's player shows, as Kodi 21 calls it: a
+    live that fails to open gets a start and a stop, and never an error."""
+
+    def setUp(self):
+        class Player:
+            def getPlayingFile(self):
+                raise RuntimeError("Kodi is not playing any file")
+
+        kodi = FakeKodi({}, "")
+        module = load_service(kodi, Player)
+        self.home, self.key = kodi.home, module.CHAT_PROPERTY
+        self.player = module.Player(None)
+        self.player.show = lambda: None
+
+    def test_shows_the_live_that_started(self):
+        self.home[self.key] = "a"
+        self.player.onPlayBackStarted()
+        self.player.onAVStarted()
+        self.assertEqual(self.player.channel_id, "a")
+
+    def test_a_failed_live_leaves_nothing_for_the_next_video(self):
+        self.home[self.key] = "a"
+        self.player.onPlayBackStarted()
+        self.player.onPlayBackStopped()
+        self.player.onPlayBackStarted()
+        self.player.onAVStarted()
+        self.assertIsNone(self.player.channel_id)
+
+    def test_switching_lives_keeps_the_next_one(self):
+        self.home[self.key] = "a"
+        self.player.onPlayBackStarted()
+        self.player.onAVStarted()
+        # play_live sets the next channel before the playing live stops.
+        self.home[self.key] = "b"
+        self.player.onPlayBackStopped()
+        self.player.onPlayBackStarted()
+        self.player.onAVStarted()
+        self.assertEqual(self.player.channel_id, "b")
+
+
 class FakeKodi:
     """Just enough of xbmc, xbmcaddon, xbmcgui and xbmcplugin for default.py."""
 
@@ -792,6 +837,9 @@ class FakeKodi:
 
             def getProperty(self, key):
                 return kodi.home.get(key, "")
+
+            def clearProperty(self, key):
+                kodi.home.pop(key, None)
 
         class Tag:
             def __init__(self):

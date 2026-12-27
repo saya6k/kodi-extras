@@ -35,10 +35,17 @@ class Player(xbmc.Player):
     def __init__(self, proxied):
         super().__init__()
         self.proxied = proxied
+        self.starting = None
         self.channel_id = None
         self.overlay = None
 
     def onPlayBackStarted(self):
+        # Taken at every start, not once the video shows: Kodi tells of a live
+        # that fails to open only as a stop, and its channel would wait here for
+        # the next video.
+        home = xbmcgui.Window(10000)
+        self.starting = home.getProperty(CHAT_PROPERTY) or None
+        home.clearProperty(CHAT_PROPERTY)
         # Kodi calls this before it opens the link, which its own demuxer cannot.
         try:
             url = self.getPlayingFile()
@@ -58,20 +65,13 @@ class Player(xbmc.Player):
         self.play(self.proxied(url), item)
 
     def onAVStarted(self):
-        home = xbmcgui.Window(10000)
-        self.channel_id = home.getProperty(CHAT_PROPERTY) or None
-        home.clearProperty(CHAT_PROPERTY)
+        self.channel_id = self.starting
         self.show()
 
     def onPlayBackStopped(self):
         self.end()
 
     def onPlayBackEnded(self):
-        self.end()
-
-    def onPlayBackError(self):
-        # The live play_live set the property for never started.
-        xbmcgui.Window(10000).clearProperty(CHAT_PROPERTY)
         self.end()
 
     def end(self):
