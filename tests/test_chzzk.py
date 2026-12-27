@@ -2,6 +2,7 @@
 one (checked 2026-11-25). Run: python3 -m unittest discover -s tests"""
 
 import base64
+import collections
 import hashlib
 import importlib.util
 import io
@@ -777,12 +778,17 @@ class OverlayTest(unittest.TestCase):
             spec.loader.exec_module(module)
         self.added = []
         window = types.SimpleNamespace(addControls=self.added.extend)
+        self.module = module
         self.slot = module.Slot(window, "")
         self.font = bubbles.Font(FONT, 10)
 
     def show(self, message, bottom):
         placed, = bubbles.stack([message], self.font, self.font, None, 300, 0, bottom)
-        self.slot.show(100, placed, 300, self.font)
+        if self.slot.message is not message:
+            self.slot.hide()
+            self.slot.fill(placed, 300, self.font)
+            self.assertFalse(any(control.visible for control in self.slot.controls()))
+        self.slot.show(100, placed)
         return placed
 
     def message(self, text, *paths):
@@ -794,6 +800,19 @@ class OverlayTest(unittest.TestCase):
         size, (x, y) = self.slot.text.size, self.slot.text.at
         self.show(message, 400)
         self.assertEqual((self.slot.text.texts, self.slot.text.size, self.slot.text.at), (["aa"], size, (x, y - 100)))
+
+    def test_each_message_fills_one_bubble(self):
+        overlay = self.module.Overlay(None, "a")
+        overlay.stopped.set()  # No waiting.
+        overlay.font = overlay.bold_font = self.font
+        overlay.nick_font, overlay.width, overlay.x, overlay.top, overlay.bottom = None, 300, 0, 0, 70
+        overlay.slots = collections.deque(self.module.Slot(None, "") for _ in range(4))
+        for text in ("a", "aa", "aaa"):  # Two fit.
+            overlay.messages.append(self.message(text))
+            overlay.slots.rotate(1)
+            overlay.draw()
+        self.assertEqual([slot.text.texts for slot in overlay.slots], [["aaa"], ["aa"], ["a"], []])
+        self.assertEqual([slot.shown for slot in overlay.slots], [True, True, False, False])
 
     def test_emoticons_go_over_the_gaps_of_the_text(self):
         self.show(self.message(f"aa {bubbles.EMOTE}{bubbles.EMOTE}", "1.png", "2.gif"), 500)
