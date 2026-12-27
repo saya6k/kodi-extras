@@ -12,6 +12,7 @@ import xbmcplugin
 import xbmcvfs
 
 import chzzk
+import hls
 import tv
 
 ADDON = xbmcaddon.Addon()
@@ -264,16 +265,11 @@ def play(stream, live=False):
     tag.setArtists([info["channel_name"]])
     tag.setGenres([info["category"]] if info["category"] else [])
     tag.setPlot(info["channel_name"])
-    item.setMimeType(chzzk.HLS)
-    item.setContentLookup(False)
     if not stream.token:
-        # A live's HLS segments carry video and audio in one fMP4 file: inputstream.adaptive
-        # plays them without sound, and Kodi's own demuxer ends a live after one playlist.
-        item.setProperty("inputstream", "inputstream.ffmpegdirect")
-        item.setProperty("inputstream.ffmpegdirect.manifest_type", "hls")
-        if live:
-            item.setProperty("inputstream.ffmpegdirect.is_realtime_stream", "true")
+        hls.set_player(item, live)
     else:
+        item.setMimeType(chzzk.HLS)
+        item.setContentLookup(False)
         item.setProperty("inputstream", "inputstream.adaptive")
         # Kodi 20 needs the type; inputstream.adaptive 21 and later work it out.
         item.setProperty("inputstream.adaptive.manifest_type", "hls")

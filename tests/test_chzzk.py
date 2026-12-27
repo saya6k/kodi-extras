@@ -13,6 +13,7 @@ import tempfile
 import threading
 import types
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -710,6 +711,64 @@ class HlsTest(ApiCase):
             with self.subTest(url), self.assertRaises(urllib.error.HTTPError) as caught:
                 self.get(url)
             self.assertEqual(caught.exception.code, status)
+
+
+class RawLiveTest(unittest.TestCase):
+    """service.py's player, when another program gives Kodi a CHZZK link."""
+
+    def start(self, playing):
+        calls = []
+
+        class Player:
+            def getPlayingFile(self):
+                if playing is None:
+                    raise RuntimeError("Kodi is not playing any file")
+                return playing
+
+            def stop(self):
+                calls.append("stop")
+
+            def play(self, url, item=None):
+                calls.append((url, item))
+
+        kodi = FakeKodi({}, "")
+        modules = dict(kodi.modules, overlay=types.ModuleType("overlay"))
+        modules["xbmc"].Player, modules["xbmc"].Monitor = Player, object
+        with unittest.mock.patch.dict(sys.modules, modules):
+            spec = importlib.util.spec_from_file_location("chzzk_service", os.path.join(PLUGIN, "service.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.Player(lambda url: "proxied:" + url).onPlayBackStarted()
+        return calls
+
+    def test_stops_and_plays_it_as_the_plugin_would(self):
+        for host in ("livecloud.pstatic.net", "nvelop-livecloud.pstatic.net"):
+            url = f"https://{host}/chzzk/lip2_kr/a/b_hls_playlist.m3u8?hdnts=1"
+            stop, (played, item) = self.start(url)
+            self.assertEqual((stop, played, item.mime), ("stop", "proxied:" + url, chzzk.HLS))
+            self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
+                                          "inputstream.ffmpegdirect.manifest_type": "hls",
+                                          "inputstream.ffmpegdirect.is_realtime_stream": "true"})
+
+    def test_plays_a_web_link_through_the_plugin(self):
+        channel_id = "a7e175625fdea5a7d98428302b7aa57f"
+        live = "plugin://plugin.video.chzzk/play_live?id=" + channel_id
+        for url, route in {f"https://chzzk.naver.com/live/{channel_id}": live,
+                           f"https://m.chzzk.naver.com/live/{channel_id.upper()}/?a=1#b": live,
+                           "https://chzzk.naver.com/video/99": "plugin://plugin.video.chzzk/play_video?no=99"}.items():
+            with self.subTest(url):
+                self.assertEqual(self.start(url), ["stop", (route, None)])
+
+    def test_leaves_everything_else(self):
+        live = "https://livecloud.pstatic.net/chzzk/a.m3u8"
+        for url in (None, "", "/video/a.mkv", "pvr://channels/tv/1.pvr", "https://other/chzzk/a.m3u8",
+                    "https://chzzk.naver.com/", "https://chzzk.naver.com/live/abc", "https://chzzk.naver.com/lives",
+                    "https://other/?u=https://chzzk.naver.com/video/99",
+                    "https://livecloud.pstatic.net/other/a.m3u8",
+                    # What it plays itself: playing it again would never end.
+                    "http://127.0.0.1:1/t/live.m3u8?url=" + urllib.parse.quote(live, safe="")):
+            with self.subTest(url):
+                self.assertEqual(self.start(url), [])
 
 
 class FakeKodi:

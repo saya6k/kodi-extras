@@ -59,6 +59,10 @@ NID 쿠키를 넣었으면 채널의 동영상 목록에 계정의 시청 기록
 
 라이브 세그먼트의 확장자는 `.m4v`인데, FFmpeg 7.1.1부터는 HLS의 MP4 세그먼트에 이 확장자를 받지 않아 재생이 바로 실패합니다(Raspberry Pi OS·Debian trixie의 Kodi 등). 그래서 애드온의 서비스가 `127.0.0.1`에서 재생 목록만 중계하며 세그먼트 주소 끝에 `ext=.m4s`를 붙입니다(`hls.py`). 세그먼트는 플레이어가 치지직에서 직접 받습니다.
 
+다른 프로그램이 치지직 웹 주소(`https://chzzk.naver.com/live/<채널 id>`, `https://chzzk.naver.com/video/<번호>`)를 Kodi에 바로 넘겨도 재생됩니다. Home Assistant의 치지직 통합(ha-chzzk)이 Kodi로 재생할 때 이 주소를 보냅니다. Kodi 기본 재생기는 이 주소를 열지 못해 "한 개 이상의 항목을 재생하지 못했습니다" 오류를 띄우므로, 서비스가 재생이 시작될 때(`onPlayBackStarted`) 주소를 보고 멈춘 뒤 플러그인으로 다시 재생합니다. 메뉴에서 고른 것처럼 제목과 채팅도 나옵니다.
+
+라이브의 HLS 주소(`*livecloud.pstatic.net/chzzk/….m3u8`)를 넘겨도 재생되지만, 이 주소로는 채널을 알 수 없어서 방송 제목과 채팅은 나오지 않습니다.
+
 - **라이브**: 채널의 live-detail에 있는 HLS 재생 목록을 씁니다. 저지연 HLS(LLHLS)도 있지만, Kodi에서 더 안정적인 일반 HLS를 먼저 고릅니다.
 - **동영상**: 지난 방송 다시보기에 라이브 녹화본(HLS)이 있으면 그것을 씁니다. 없으면 플러그인이 NAVER 동영상 재생 API의 MPD를 받아(`Accept: application/dash+xml`을 보내야 줌) 그 안에 적힌 HLS 주소(`nvod:m3u`)를 재생합니다. MPD를 그대로 재생하지 않는 것은 첫 번째 화질 묶음이 세그먼트 색인이 없는 통짜 MP4라서 `inputstream.adaptive`가 열지 못하기 때문입니다(`No MOOV atom in stream`). 이 HLS는 화질별 재생 목록과 세그먼트마다 주소에 서명(`_lsu_sa_`)이 있어야 하는데 재생 목록의 링크에는 빠져 있어서, `manifest_params`와 `stream_params` 속성으로 붙입니다.
 
@@ -124,5 +128,6 @@ python3 -m unittest tests/test_chzzk.py
 
 확인하지 못한 것:
 
+- 바로 넘겨받은 치지직 웹 주소와 라이브 HLS 주소의 재생. Kodi 21 소스의 콜백 순서를 따라 만들었고 가짜 Kodi로만 시험했습니다(2026-12-27).
 - 실제 구독권 선물 메시지. 치지직 웹이 처리하는 형식(`msgTypeCode` 12, `extras`의 `giftType`)을 따랐습니다(2026-12-26).
 - 연령 제한 방송의 재생.

@@ -16,6 +16,26 @@ import chzzk
 URI = re.compile(r'URI="([^"]*)"')
 
 
+def is_live_url(url):
+    """Whether it is a CHZZK live's own playlist, such as Home Assistant's Chzzk
+    integration hands to a player, and not already one of this server."""
+    parsed = urllib.parse.urlparse(url)
+    return ((parsed.hostname or "").endswith("livecloud.pstatic.net")
+            and parsed.path.startswith("/chzzk/") and parsed.path.endswith(".m3u8"))
+
+
+def set_player(item, live):
+    """Has Kodi play the ListItem's HLS through inputstream.ffmpegdirect."""
+    item.setMimeType(chzzk.HLS)
+    item.setContentLookup(False)
+    # A live's HLS segments carry video and audio in one fMP4 file: inputstream.adaptive
+    # plays them without sound, and Kodi's own demuxer ends a live after one playlist.
+    item.setProperty("inputstream", "inputstream.ffmpegdirect")
+    item.setProperty("inputstream.ffmpegdirect.manifest_type", "hls")
+    if live:
+        item.setProperty("inputstream.ffmpegdirect.is_realtime_stream", "true")
+
+
 def rewrite(playlist, base, proxied):
     """The playlist with absolute links: nested playlists through proxied(url),
     .m4v segments with a query FFmpeg reads as the extension m4s."""

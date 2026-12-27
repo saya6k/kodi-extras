@@ -19,11 +19,22 @@ PICKED = "tv_channels.json"
 PLAYLIST = "channels.m3u"
 GUIDE = "guide.xml"
 PLAY_LIVE = "plugin://plugin.video.chzzk/play_live?id="
+PLAY_VIDEO = "plugin://plugin.video.chzzk/play_video?no="
+WEB_LINK = re.compile(r"https?://(?:www\.|m\.)?chzzk\.naver\.com/(?:live/([0-9a-f]{32})|video/([0-9]+))/?(?:[?#].*)?", re.I)
 # A live has no announced end: its programme runs this far past each refresh.
 AHEAD = datetime.timedelta(hours=1)
 KST = datetime.timezone(datetime.timedelta(hours=9))
 # Characters XML 1.0 does not allow, which a live title could still carry.
 NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def plugin_url(link):
+    """The plugin's URL for a live's or a video's chzzk.naver.com link, or None."""
+    match = WEB_LINK.fullmatch(link)
+    if not match:
+        return None
+    channel_id, video_no = match.groups()
+    return PLAY_LIVE + channel_id.lower() if channel_id else PLAY_VIDEO + video_no
 
 
 def load_picked(folder):
