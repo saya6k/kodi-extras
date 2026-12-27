@@ -41,6 +41,8 @@ SHADOW = "C0000000"
 # Bubbles kept: more than fit on the screen.
 SLOTS = 20
 RETRY = 10
+# Seconds for Kodi to have drawn a few frames.
+FRAMES = 0.1
 
 
 
@@ -51,7 +53,7 @@ class Slot:
 
     def __init__(self, window, media):
         def image(name):
-            return xbmcgui.ControlImage(0, 0, 1, 1, os.path.join(media, name), colorDiffuse=BUBBLE)
+            return xbmcgui.ControlImage(-1, -1, 1, 1, os.path.join(media, name), colorDiffuse=BUBBLE)
         self.window = window
         self.circles = [image("circle.png") for _ in range(4)]
         self.rects = [image("white.png") for _ in range(2)]
@@ -63,21 +65,20 @@ class Slot:
         self.emotes = []
         self.places = []
         self.message = None
+        self.shown = False
 
     def controls(self):
         return self.circles + self.rects + [self.tail, self.text, self.shadow, self.nick] + self.emotes
 
     def hide(self):
         self.message = None
+        self.shown = False
         for control in self.controls():
             control.setVisible(False)
 
-    def show(self, x, placed, width, font):
-        """Kodi takes a new text later than a new size or place, so a bubble
-        keeps its message and only moves."""
-        message, lines, y, w, h, nick_y = placed
-        if message is not self.message:
-            self.fill(message, lines, w, h, width, font, nick_y is not None)
+    def show(self, x, placed):
+        """Puts the bubble, filled with its message, in its place."""
+        message, _, y, w, h, nick_y = placed
         d = 2 * RADIUS
         corners = [(x, y), (x + w - d, y), (x, y + h - d), (x + w - d, y + h - d), (x + RADIUS, y), (x, y + RADIUS)]
         for control, (cx, cy) in zip(self.circles + self.rects, corners):
@@ -90,8 +91,16 @@ class Slot:
         if nick_y is not None:
             for control, dx in ((self.shadow, 2), (self.nick, 0)):
                 move(control, x + 4 + dx, nick_y - TEXT_RAISE + dx)
+        if not self.shown:
+            self.shown = True
+            named = [self.shadow, self.nick] if nick_y is not None else []
+            for control in self.circles + self.rects + [self.tail, self.text] + named + self.emotes[:len(self.places)]:
+                control.setVisible(True)
 
-    def fill(self, message, lines, w, h, width, font, named):
+    def fill(self, placed, width, font):
+        """Gives the hidden bubble its message. Kodi takes a new text later than
+        a new size or place, so a bubble keeps its message and then only moves."""
+        message, lines, _, w, h, nick_y = placed
         self.message = message
         color = DONATION if message["donation"] else BUBBLE
         lines, self.places = bubbles.emote_places(lines, font)
@@ -103,18 +112,16 @@ class Slot:
         resize(self.rects[0], w - d, h)
         resize(self.rects[1], w, h - d)
         resize(self.tail, TAIL_OUT + RADIUS, TAIL_HEIGHT)
-        resize(self.text, w - 2 * bubbles.PADDING_X, h)
+        # Into the padding on the right: Kodi would break again a line that comes
+        # out wider than measured.
+        resize(self.text, w - bubbles.PADDING_X, h)
         text = "[CR]".join(lines)
         self.text.setText(f"[B]{text}[/B]" if message["donation"] else text)
-        for control in self.circles + self.rects + [self.tail, self.text]:
-            control.setVisible(True)
-        if named:
+        if nick_y is not None:
             nick = message["nick"] + (" ♥" if message["donation"] else "")
             for control in (self.shadow, self.nick):
                 resize(control, width, NICK_SIZE + 8)
                 control.setLabel(nick)
-        self.shadow.setVisible(named)
-        self.nick.setVisible(named)
         for control, path in zip(self.emotes, message["emotes"]):
             control.setImage(path, False)
         size = font.line_height
@@ -122,8 +129,8 @@ class Slot:
         if more:
             self.window.addControls(more)
             self.emotes += more
-        for i, control in enumerate(self.emotes):
-            control.setVisible(i < len(message["emotes"]))
+            for control in more:
+                control.setVisible(False)
 
 
 def move(control, x, y):
@@ -179,6 +186,11 @@ class Overlay(threading.Thread):
                 self.follow()
                 self.stopped.wait(RETRY)
         finally:
+            # Kodi redraws where a control was hidden, but not where one was
+            # removed: the bubbles would stay on the screen.
+            for slot in self.slots:
+                slot.hide()
+            xbmc.sleep(int(FRAMES * 1000))
             window.removeControls([control for slot in self.slots for control in slot.controls()])
 
     def follow(self):
@@ -227,8 +239,15 @@ class Overlay(threading.Thread):
     def draw(self):
         placed = bubbles.stack(list(self.messages), self.font, self.bold_font, self.nick_font, self.width,
                                self.top, self.bottom)
+        new = [(slot, bubble) for slot, bubble in zip(self.slots, placed) if slot.message is not bubble[0]]
+        for slot, bubble in new:
+            slot.hide()
+            slot.fill(bubble, self.width, self.bold_font if bubble[0]["donation"] else self.font)
+        if new:
+            # For the text to be there when the bubble shows.
+            self.stopped.wait(FRAMES)
         for slot, bubble in zip(self.slots, placed):
-            slot.show(self.x, bubble, self.width, self.bold_font if bubble[0]["donation"] else self.font)
+            slot.show(self.x, bubble)
         for slot in list(self.slots)[len(placed):]:
             if slot.message:
                 slot.hide()
