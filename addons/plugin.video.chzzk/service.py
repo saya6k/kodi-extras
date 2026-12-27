@@ -28,12 +28,34 @@ def client():
 
 
 class Player(xbmc.Player):
-    """Shows the chat while a live of the plugin plays."""
+    """Shows the chat while a live of the plugin plays, and plays through
+    the plugin what another program gave Kodi as a chzzk.naver.com link or as a
+    live's own playlist."""
 
-    def __init__(self):
+    def __init__(self, proxied):
         super().__init__()
+        self.proxied = proxied
         self.channel_id = None
         self.overlay = None
+
+    def onPlayBackStarted(self):
+        # Kodi calls this before it opens the link, which its own demuxer cannot.
+        try:
+            url = self.getPlayingFile()
+        except RuntimeError:  # Already over.
+            return
+        route = tv.plugin_url(url)
+        if not route and not hls.is_live_url(url):
+            return
+        # Without the stop, Kodi queues the new item on the player that is about
+        # to fail: it is lost, and the error dialog shows.
+        self.stop()
+        if route:
+            self.play(route)
+            return
+        item = xbmcgui.ListItem(xbmcaddon.Addon().getAddonInfo("name"))
+        hls.set_player(item, live=True)
+        self.play(self.proxied(url), item)
 
     def onAVStarted(self):
         home = xbmcgui.Window(10000)
@@ -106,7 +128,7 @@ def main():
     server = hls.Server()
     server.start()
     xbmcgui.Window(10000).setProperty(HLS_PROPERTY, server.prefix)
-    player = Player()
+    player = Player(server.proxied)
     monitor = Monitor(player)
     while True:
         update()
