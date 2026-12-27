@@ -2,6 +2,8 @@
 shows the chat over a playing live (overlay.py) and serves the live playlists
 to the player (hls.py)."""
 
+import threading
+
 import xbmc
 import xbmcaddon
 import xbmcgui
@@ -14,6 +16,9 @@ import tv
 
 # IPTV Simple rereads the files every 5 minutes (as set up in docs/chzzk.md).
 INTERVAL = 300
+# Kodi hands over its callbacks only between waits, of 100 ms unless asked for
+# less, and gives up on a chzzk.naver.com link about as fast (onPlayBackStarted).
+CALLBACK_WAIT = 0.02
 
 
 # Set by the plugin's play_live to the channel it is about to play.
@@ -46,7 +51,8 @@ class Player(xbmc.Player):
         home = xbmcgui.Window(10000)
         self.starting = home.getProperty(CHAT_PROPERTY) or None
         home.clearProperty(CHAT_PROPERTY)
-        # Kodi calls this before it opens the link, which its own demuxer cannot.
+        # A race: Kodi is opening the link meanwhile, and once its demuxer has
+        # failed the address is gone and the error dialog shows.
         try:
             url = self.getPlayingFile()
         except RuntimeError:  # Already over.
@@ -102,14 +108,15 @@ class Player(xbmc.Player):
 
 
 class Monitor(xbmc.Monitor):
-    def __init__(self, player):
+    def __init__(self, player, updater):
         super().__init__()
         self.player = player
+        self.updater = updater
 
     def onSettingsChanged(self):
         self.player.show()
         # New cookies change the followed channels.
-        update()
+        self.updater.due.set()
 
 
 def update():
@@ -124,16 +131,38 @@ def update():
         xbmc.log(f"plugin.video.chzzk: Live TV: {error!r}", xbmc.LOGERROR)
 
 
+class Updater(threading.Thread):
+    """Runs update() now, every INTERVAL and when due is set, off the main
+    thread: Kodi's callbacks wait for as long as that one is busy."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.due = threading.Event()
+        self.stopped = False
+
+    def run(self):
+        while not self.stopped:
+            update()
+            self.due.wait(INTERVAL)
+            self.due.clear()
+
+    def stop(self):
+        self.stopped = True
+        self.due.set()
+        self.join(2)
+
+
 def main():
     server = hls.Server()
     server.start()
     xbmcgui.Window(10000).setProperty(HLS_PROPERTY, server.prefix)
     player = Player(server.proxied)
-    monitor = Monitor(player)
-    while True:
-        update()
-        if monitor.waitForAbort(INTERVAL):
-            break
+    updater = Updater()
+    updater.start()
+    monitor = Monitor(player, updater)
+    while not monitor.waitForAbort(CALLBACK_WAIT):
+        pass
+    updater.stop()
     player.end()
     xbmcgui.Window(10000).clearProperty(HLS_PROPERTY)
     server.stop()
