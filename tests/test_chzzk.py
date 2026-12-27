@@ -816,6 +816,47 @@ class ChatChannelTest(unittest.TestCase):
         self.assertEqual(self.player.channel_id, "b")
 
 
+class ServiceTest(unittest.TestCase):
+    def test_a_slow_refresh_does_not_hold_up_callbacks(self):
+        kodi = FakeKodi({}, "")
+        module = load_service(kodi, object)
+        refreshing, finish = threading.Event(), threading.Event()
+        updates, waits = [], []
+
+        def update():
+            updates.append(threading.current_thread())
+            refreshing.set()
+            finish.wait(5)
+
+        class Monitor:
+            def __init__(self, player, updater):
+                self.updater = updater
+
+            def waitForAbort(self, timeout):
+                waits.append(timeout)
+                if len(waits) == 1:
+                    # Kodi would hand over its callbacks here.
+                    self.busy = refreshing.wait(5) and not finish.is_set()
+                    self.updater.due.set()
+                    refreshing.clear()
+                    finish.set()
+                    return False
+                # The settings change during the first refresh starts another.
+                return refreshing.wait(5)
+
+        monitors = []
+        module.update = update
+        module.Player = lambda proxied: types.SimpleNamespace(end=lambda: None)
+        module.Monitor = lambda *args: monitors.append(Monitor(*args)) or monitors[0]
+        module.main()
+        self.assertTrue(monitors[0].busy)
+        self.assertEqual(len(updates), 2)
+        self.assertNotIn(threading.current_thread(), updates)
+        self.assertLessEqual(max(waits), 0.02)
+        self.assertFalse(monitors[0].updater.is_alive())
+        self.assertEqual(kodi.home, {})
+
+
 class FakeKodi:
     """Just enough of xbmc, xbmcaddon, xbmcgui and xbmcplugin for default.py."""
 
