@@ -1,0 +1,104 @@
+# Kodi Media Center language file
+# Addon Name: SOOP
+# Addon id: plugin.video.soop
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: ko_KR\n"
+
+msgctxt "#32001"
+msgid "Account (optional)"
+msgstr "계정 (선택)"
+
+msgctxt "#32002"
+msgid "AuthTicket cookie"
+msgstr "AuthTicket 쿠키"
+
+msgctxt "#32003"
+msgid "The AuthTicket cookie of sooplive.com after logging in there in a browser (developer tools → Application → Cookies). With it the favorite streamers appear. The cookie logs in as you: keep it to yourself. Leave empty to watch without logging in."
+msgstr "브라우저에서 sooplive.com에 로그인한 뒤의 AuthTicket 쿠키 값입니다(개발자 도구 → 애플리케이션 → 쿠키). 넣으면 즐겨찾기한 스트리머가 보입니다. 쿠키는 내 계정으로 로그인하는 값이니 남에게 보이지 마세요. 비워 두면 로그인 없이 봅니다."
+
+msgctxt "#32010"
+msgid "Popular lives"
+msgstr "인기 라이브"
+
+msgctxt "#32011"
+msgid "Popular categories"
+msgstr "인기 카테고리"
+
+msgctxt "#32012"
+msgid "Search lives"
+msgstr "라이브 검색"
+
+msgctxt "#32013"
+msgid "Favorite streamers"
+msgstr "즐겨찾기"
+
+msgctxt "#32030"
+msgid "%s watching"
+msgstr "%s명 시청 중"
+
+msgctxt "#32032"
+msgid "Next page"
+msgstr "다음 페이지"
+
+msgctxt "#32033"
+msgid "Search"
+msgstr "검색"
+
+msgctxt "#32034"
+msgid "Password"
+msgstr "비밀번호"
+
+msgctxt "#32040"
+msgid "Not live"
+msgstr "방송 중이 아님"
+
+msgctxt "#32041"
+msgid "SOOP asks for a login: age-restricted lives need the cookie of an adult-verified account"
+msgstr "로그인이 필요한 방송입니다. 연령 제한 방송은 성인 인증한 계정의 쿠키가 필요합니다"
+
+msgctxt "#32042"
+msgid "The AuthTicket cookie is missing or has expired"
+msgstr "AuthTicket 쿠키가 없거나 만료되었습니다"
+
+msgctxt "#32043"
+msgid "SOOP did not answer: %s"
+msgstr "SOOP이 응답하지 않습니다: %s"
+
+msgctxt "#32044"
+msgid "SOOP refused: %s"
+msgstr "SOOP이 거부했습니다: %s"
+
+msgctxt "#32045"
+msgid "The live needs a password"
+msgstr "비밀번호가 걸린 방송입니다"
+
+msgctxt "#32060"
+msgid "Chat"
+msgstr "채팅"
+
+msgctxt "#32061"
+msgid "Show the live chat"
+msgstr "라이브 채팅 보기"
+
+msgctxt "#32062"
+msgid "While a live plays, its chat shows over the video in bubbles. The chat is only read: writing to it is not possible."
+msgstr "라이브를 재생하는 동안 영상 위에 그 방송의 채팅을 말풍선으로 띄웁니다. 채팅은 읽기만 하고, 쓸 수는 없습니다."
+
+msgctxt "#32063"
+msgid "Side"
+msgstr "위치"
+
+msgctxt "#32064"
+msgid "Right"
+msgstr "오른쪽"
+
+msgctxt "#32065"
+msgid "Left"
+msgstr "왼쪽"
+
+msgctxt "#32066"
+msgid "Show who wrote each"
+msgstr "닉네임 보기"

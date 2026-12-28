@@ -2,3 +2,4 @@
 script.service.threadbridge
 service.atmos67
 plugin.video.chzzk
+plugin.video.soop

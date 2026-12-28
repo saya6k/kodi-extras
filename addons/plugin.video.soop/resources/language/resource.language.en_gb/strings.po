@@ -1,0 +1,104 @@
+# Kodi Media Center language file
+# Addon Name: SOOP
+# Addon id: plugin.video.soop
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+
+msgctxt "#32001"
+msgid "Account (optional)"
+msgstr ""
+
+msgctxt "#32002"
+msgid "AuthTicket cookie"
+msgstr ""
+
+msgctxt "#32003"
+msgid "The AuthTicket cookie of sooplive.com after logging in there in a browser (developer tools → Application → Cookies). With it the favorite streamers appear. The cookie logs in as you: keep it to yourself. Leave empty to watch without logging in."
+msgstr ""
+
+msgctxt "#32010"
+msgid "Popular lives"
+msgstr ""
+
+msgctxt "#32011"
+msgid "Popular categories"
+msgstr ""
+
+msgctxt "#32012"
+msgid "Search lives"
+msgstr ""
+
+msgctxt "#32013"
+msgid "Favorite streamers"
+msgstr ""
+
+msgctxt "#32030"
+msgid "%s watching"
+msgstr ""
+
+msgctxt "#32032"
+msgid "Next page"
+msgstr ""
+
+msgctxt "#32033"
+msgid "Search"
+msgstr ""
+
+msgctxt "#32034"
+msgid "Password"
+msgstr ""
+
+msgctxt "#32040"
+msgid "Not live"
+msgstr ""
+
+msgctxt "#32041"
+msgid "SOOP asks for a login: age-restricted lives need the cookie of an adult-verified account"
+msgstr ""
+
+msgctxt "#32042"
+msgid "The AuthTicket cookie is missing or has expired"
+msgstr ""
+
+msgctxt "#32043"
+msgid "SOOP did not answer: %s"
+msgstr ""
+
+msgctxt "#32044"
+msgid "SOOP refused: %s"
+msgstr ""
+
+msgctxt "#32045"
+msgid "The live needs a password"
+msgstr ""
+
+msgctxt "#32060"
+msgid "Chat"
+msgstr ""
+
+msgctxt "#32061"
+msgid "Show the live chat"
+msgstr ""
+
+msgctxt "#32062"
+msgid "While a live plays, its chat shows over the video in bubbles. The chat is only read: writing to it is not possible."
+msgstr ""
+
+msgctxt "#32063"
+msgid "Side"
+msgstr ""
+
+msgctxt "#32064"
+msgid "Right"
+msgstr ""
+
+msgctxt "#32065"
+msgid "Left"
+msgstr ""
+
+msgctxt "#32066"
+msgid "Show who wrote each"
+msgstr ""
