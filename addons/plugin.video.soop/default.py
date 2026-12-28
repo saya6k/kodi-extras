@@ -129,9 +129,6 @@ def play(query):
     tag.setPlot(info["nick"])
     item.setMimeType(soop.HLS)
     item.setContentLookup(False)
-    item.setProperty("inputstream", "inputstream.ffmpegdirect")
-    item.setProperty("inputstream.ffmpegdirect.manifest_type", "hls")
-    item.setProperty("inputstream.ffmpegdirect.is_realtime_stream", "true")
     xbmcplugin.setResolvedUrl(HANDLE, True, item)
 
 

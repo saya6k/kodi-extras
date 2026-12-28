@@ -360,9 +360,8 @@ class PluginTest(SoopCase):
         self.assertEqual(dict(urllib.parse.parse_qsl(headers)),
                          {"Referer": "https://play.sooplive.com/", "User-Agent": soop.USER_AGENT})
         self.assertEqual(item.label, "Streamer - Playing")
-        self.assertEqual(item.props, {"inputstream": "inputstream.ffmpegdirect",
-                                      "inputstream.ffmpegdirect.manifest_type": "hls",
-                                      "inputstream.ffmpegdirect.is_realtime_stream": "true"})
+        # Kodi's own player: ffmpegdirect reopens the streams all the time.
+        self.assertEqual(item.props, {})
         self.assertEqual(kodi.home, {"plugin.video.soop.chat": "bj1"})
 
     def test_failures_tell_kodi_and_the_user(self):

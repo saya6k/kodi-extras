@@ -27,7 +27,7 @@ SOOP(숲, 옛 아프리카TV, sooplive.com)의 라이브를 Kodi에서 보는 �
 
 ## 재생
 
-`inputstream.ffmpegdirect`가 HLS(MPEG-TS)를 재생합니다. Kodi 공식 저장소에 있어서 없으면 함께 설치됩니다. 설치돼 있어도 꺼져 있으면 애드온 > 내 애드온 > VideoPlayer InputStream에서 켜야 합니다.
+Kodi 기본 재생기가 HLS(MPEG-TS)를 재생하므로 inputstream 애드온이 필요 없습니다. `inputstream.ffmpegdirect`로도 재생되지만, Raspberry Pi 5의 Kodi 21.3에서 재생하는 내내 스트림을 1초에 수십 번 다시 열며 로그를 쌓았습니다. 기본 재생기는 한 번만 열었습니다(2026-12-28 확인).
 
 영상 서버는 재생 목록과 세그먼트 모두 `Referer: https://play.sooplive.com/`이 없으면 403으로 거부하므로, 주소 뒤에 `|Referer=...`로 붙여 넘깁니다. 재생 주소는 방송 정보, 재생 키(`type=aid`), 스트림 관리 서버(`broad_stream_assign.html`)를 차례로 물어 만듭니다.
 

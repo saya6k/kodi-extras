@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.soop" name="SOOP" version="0.1.0" provider-name="kodi-extras">
+<addon id="plugin.video.soop" name="SOOP" version="0.1.1" provider-name="kodi-extras">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
-    <import addon="inputstream.ffmpegdirect" version="19.0.0"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="default.py">
     <provides>video</provides>
