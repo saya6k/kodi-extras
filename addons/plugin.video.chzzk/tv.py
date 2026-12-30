@@ -14,6 +14,7 @@ import tempfile
 from xml.sax import saxutils
 
 import chzzk
+import logos
 
 PICKED = "tv_channels.json"
 PLAYLIST = "channels.m3u"
@@ -118,11 +119,15 @@ def m3u_attribute(text):
     return '"' + one_line(text).replace('"', "'") + '"'
 
 
-def playlist(channels):
-    """A live's logo is its thumbnail, to tell it from the channels off air."""
+def playlist(channels, off_air_logos):
+    """A live's logo is its thumbnail and one off air has a grey picture, to
+    tell them apart."""
     lines = ["#EXTM3U"]
     for c in channels:
-        logo = c["thumbnail"] if c["live"] and c.get("thumbnail") else c["channel_image"]
+        if c["live"]:
+            logo = c.get("thumbnail") or c["channel_image"]
+        else:
+            logo = off_air_logos.get(c["channel_image"], c["channel_image"])
         lines.append(f'#EXTINF:-1 tvg-id={m3u_attribute(c["channel_id"])} '
                      f'tvg-logo={m3u_attribute(logo)},{one_line(c["channel_name"])}')
         lines.append(PLAY_LIVE + chzzk.quote(c["channel_id"]))
@@ -179,5 +184,6 @@ def refresh(client, folder, off_air, now=None):
     """Writes the playlist and the guide into folder."""
     now = now or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     found = channels(client, load_picked(folder))
-    write(folder, PLAYLIST, playlist(found))
+    off_air_logos = logos.off_air(folder, [c["channel_image"] for c in found if not c["live"]])
+    write(folder, PLAYLIST, playlist(found, off_air_logos))
     write(folder, GUIDE, guide(found, off_air, now))
