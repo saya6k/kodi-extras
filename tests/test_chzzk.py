@@ -419,6 +419,15 @@ class TvTest(unittest.TestCase):
         self.assertEqual([e.split('tvg-logo="')[1].split('"')[0] for e in entries],
                          ["https://img/c2.png", "https://thumb/c1.jpg", "https://img/f1.png", "https://img/f2.png"])
 
+    def test_channels_off_air_have_grey_logos(self):
+        client = StubClient([followed("f1", False), followed("f2", False), followed("c1", True)])
+        with unittest.mock.patch.object(tv.logos, "off_air", return_value={"https://img/f1.png": "special://grey.png"}) as off_air:
+            tv.refresh(client, self.folder, "Off air", self.NOW)
+        off_air.assert_called_once_with(self.folder, ["https://img/f1.png", "https://img/f2.png"])
+        self.assertEqual([line.split('tvg-logo="')[1].split('"')[0] for line in self.read("channels.m3u").splitlines()
+                          if line.startswith("#EXTINF")],
+                         ["https://img/c1.png", "special://grey.png", "https://img/f2.png"])
+
     def test_logged_in_shows_the_followed_channels_only_and_asks_the_live_ones(self):
         tv.pick(self.folder, picked("p"))
         client = StubClient([followed("f1", False), followed("c1", True)])
@@ -433,6 +442,42 @@ class TvTest(unittest.TestCase):
         self.assertIn("id=p", self.read("channels.m3u"))
         with self.assertRaises(chzzk.ChzzkError):
             tv.refresh(StubClient(error=chzzk.ChzzkError(None, "timeout")), self.folder, "Off air", self.NOW)
+
+
+class LogosTest(unittest.TestCase):
+    URL = "https://nng-phinf.pstatic.net/a.png"
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+
+    @unittest.skipUnless(tv.logos.Image, "needs Pillow")
+    def test_grey_picture_is_dark_colourless_and_as_transparent(self):
+        source = tv.logos.Image.new("RGBA", (2, 1), (255, 0, 0, 255))
+        source.putpixel((1, 0), (255, 255, 255, 0))
+        data = io.BytesIO()
+        source.save(data, "PNG")
+        with tv.logos.Image.open(io.BytesIO(tv.logos.grey(data.getvalue()))) as made:
+            self.assertEqual(made.mode, "LA")
+            self.assertEqual([made.getpixel((x, 0))[1] for x in (0, 1)], [255, 0])
+            self.assertLess(made.getpixel((1, 0))[0], 128)
+
+    def test_made_once_and_only_from_the_picture_server(self):
+        with unittest.mock.patch.object(tv.logos, "Image", unittest.mock.Mock(DecompressionBombError=ValueError)), \
+                unittest.mock.patch.object(tv.logos, "grey", return_value=b"png"), \
+                unittest.mock.patch.object(tv.logos.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(b"x")) as get:
+            for _ in range(2):
+                found = tv.logos.off_air(self.folder, [self.URL, "https://example.org/a.png", ""])
+        self.assertEqual(list(found), [self.URL])
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(os.listdir(os.path.join(self.folder, tv.logos.FOLDER)), [found[self.URL].rsplit("/", 1)[1]])
+
+    def test_no_network_or_no_pillow_keeps_the_pictures(self):
+        with unittest.mock.patch.object(tv.logos, "Image", unittest.mock.Mock(DecompressionBombError=ValueError)), \
+                unittest.mock.patch.object(tv.logos.urllib.request, "urlopen", side_effect=tv.logos.urllib.error.URLError("down")) as get:
+            self.assertEqual(tv.logos.off_air(self.folder, [self.URL, self.URL + "2"]), {})
+        self.assertEqual(get.call_count, 1)
+        with unittest.mock.patch.object(tv.logos, "Image", None):
+            self.assertEqual(tv.logos.off_air(self.folder, [self.URL]), {})
 
 
 class FakeChatServer:
